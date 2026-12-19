@@ -31,6 +31,24 @@ describe("QuietPayroll", function () {
       .to.be.revertedWithCustomError(payroll, "OnlyOwner");
   });
 
+  it("rejects a mismatched batch identifier before parsing encrypted input", async function () {
+    const { payroll, employee } = await deploy();
+    const batchId = ethers.id("approved-batch");
+    await payroll.openBatch(batchId);
+    await expect(
+      payroll.setEncryptedSalary(1, ethers.id("wrong-batch"), employee.address, ethers.ZeroHash, "0x")
+    ).to.be.revertedWithCustomError(payroll, "InvalidBatch");
+  });
+
+  it("rejects the zero address as an employee", async function () {
+    const { payroll } = await deploy();
+    const batchId = ethers.id("approved-batch");
+    await payroll.openBatch(batchId);
+    await expect(
+      payroll.setEncryptedSalary(1, batchId, ethers.ZeroAddress, ethers.ZeroHash, "0x")
+    ).to.be.revertedWithCustomError(payroll, "ZeroEmployee");
+  });
+
   it("does not expose another employee's salary handle through the caller getter", async function () {
     const { payroll, employee } = await deploy();
     await expect(payroll.connect(employee).myEncryptedSalary())
