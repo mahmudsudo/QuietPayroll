@@ -7,16 +7,15 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 /**
  * @title QuietPayroll
  * @notice Confidential salary ledger. Employee identities and batch membership
- *         are public; salary values and the aggregate payroll total are encrypted.
- *
- * @dev This contract records confidential payroll values. It does NOT transfer
- *      ERC20/native tokens or prove that an employer has funded the payroll.
- *      It is an unaudited hackathon prototype.
+ * are public; salary values and the aggregate payroll total are encrypted.
+ * @dev Records encrypted amounts only. It does not transfer tokens or prove
+ * payroll funding. Unaudited hackathon prototype.
  */
 contract QuietPayroll is ZamaEthereumConfig {
     address public immutable owner;
     uint256 public batchCount;
 
+    mapping(uint256 batchNumber => bytes32 batchId) public batchIds;
     mapping(address employee => euint64 salary) private _salary;
     mapping(address employee => bool exists) private _hasSalary;
     euint64 private _encryptedPayrollTotal;
@@ -32,6 +31,7 @@ contract QuietPayroll is ZamaEthereumConfig {
 
     error OnlyOwner();
     error ZeroEmployee();
+    error InvalidBatch();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert OnlyOwner();
@@ -42,19 +42,16 @@ contract QuietPayroll is ZamaEthereumConfig {
         owner = msg.sender;
     }
 
-    /**
-     * @notice Start a new public batch. The batch ID is metadata, not a secret.
-     */
     function openBatch(bytes32 batchId) external onlyOwner returns (uint256 number) {
         number = ++batchCount;
+        batchIds[number] = batchId;
         emit PayrollBatchOpened(number, batchId);
     }
 
     /**
-     * @notice Record one encrypted salary for an employee.
-     * @dev The caller encrypts the uint64 off-chain for this contract and
-     *      supplies the FHE input proof. Only the employee and this contract
-     *      receive persistent ACL access to the new ciphertext.
+     * @notice Replace an employee's encrypted salary and update encrypted total.
+     * @dev Input is encrypted off-chain for this contract and accompanied by
+     *      its FHE input proof. Only the employee and contract receive ACL access.
      */
     function setEncryptedSalary(
         uint256 batchNumber,
@@ -64,37 +61,34 @@ contract QuietPayroll is ZamaEthereumConfig {
         bytes calldata inputProof
     ) external onlyOwner returns (euint64 salaryHandle) {
         if (employee == address(0)) revert ZeroEmployee();
-        if (batchNumber == 0 || batchNumber > batchCount) revert();
+        if (batchNumber == 0 || batchNumber > batchCount || batchIds[batchNumber] != batchId) {
+            revert InvalidBatch();
+        }
 
         euint64 newSalary = FHE.fromExternal(encryptedAmount, inputProof);
         FHE.allowThis(newSalary);
         FHE.allow(newSalary, employee);
 
-        _salary[employee] = newSalary;
-        _hasSalary[employee] = true;
-
-        euint64 previousTotal = _hasPayrollTotal
-            ? _encryptedPayrollTotal
-            : FHE.asEuint64(0);
-        _encryptedPayrollTotal = FHE.add(previousTotal, newSalary);
+        euint64 total = _hasPayrollTotal ? _encryptedPayrollTotal : FHE.asEuint64(0);
+        if (_hasSalary[employee]) {
+            total = FHE.sub(total, _salary[employee]);
+        }
+        _encryptedPayrollTotal = FHE.add(total, newSalary);
         _hasPayrollTotal = true;
         FHE.allowThis(_encryptedPayrollTotal);
+
+        _salary[employee] = newSalary;
+        _hasSalary[employee] = true;
 
         emit PayrollEntryRecorded(batchNumber, batchId, employee, euint64.unwrap(newSalary));
         return newSalary;
     }
 
-    /**
-     * @notice Return the caller's encrypted salary handle, never plaintext.
-     */
     function myEncryptedSalary() external view returns (euint64) {
         require(_hasSalary[msg.sender], "No salary recorded");
         return _salary[msg.sender];
     }
 
-    /**
-     * @notice Return whether the caller has a salary entry.
-     */
     function hasMySalary() external view returns (bool) {
         return _hasSalary[msg.sender];
     }
