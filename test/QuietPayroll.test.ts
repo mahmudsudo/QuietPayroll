@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { ethers } from "hardhat";
+import { ethers, fhevm } from "hardhat";
 
 describe("QuietPayroll", function () {
   async function deploy() {
@@ -54,5 +54,46 @@ describe("QuietPayroll", function () {
     await expect(payroll.connect(employee).myEncryptedSalary())
       .to.be.revertedWith("No salary recorded");
     expect(await payroll.connect(employee).hasMySalary()).to.equal(false);
+  });
+});
+
+
+describe("QuietPayroll encrypted salary flow", function () {
+  async function deployWithSalary() {
+    const [owner, employee] = await ethers.getSigners();
+    const payroll = await ethers.deployContract("QuietPayroll");
+    await payroll.waitForDeployment();
+    const batchId = ethers.id("payroll-batch");
+    await payroll.openBatch(batchId);
+    const encrypted = await fhevm
+      .createEncryptedInput(await payroll.getAddress(), owner.address)
+      .add64(125_000)
+      .encrypt();
+    await payroll.setEncryptedSalary(1, batchId, employee.address, encrypted.handles[0], encrypted.inputProof);
+    return { payroll, owner, employee, batchId };
+  }
+
+  it("accepts encrypted salary input and exposes a handle only to the employee getter", async function () {
+    const { payroll, employee } = await deployWithSalary();
+    expect(await payroll.connect(employee).hasMySalary()).to.equal(true);
+    const handle = await payroll.connect(employee).myEncryptedSalary();
+    expect(handle).to.not.equal(ethers.ZeroHash);
+  });
+
+  it("requires the owner to explicitly grant access before reading the encrypted payroll total", async function () {
+    const { payroll, owner } = await deployWithSalary();
+    await expect(payroll.ownerEncryptedPayrollTotal())
+      .to.be.revertedWithCustomError(payroll, "NoPayrollTotal");
+    await expect(payroll.grantOwnerPayrollTotalAccess())
+      .to.emit(payroll, "PayrollTotalAccessGranted")
+      .withArgs(owner.address);
+    const totalHandle = await payroll.ownerEncryptedPayrollTotal();
+    expect(totalHandle).to.not.equal(ethers.ZeroHash);
+  });
+
+  it("does not allow employees or outsiders to grant owner total access", async function () {
+    const { payroll, employee } = await deployWithSalary();
+    await expect(payroll.connect(employee).grantOwnerPayrollTotalAccess())
+      .to.be.revertedWithCustomError(payroll, "OnlyOwner");
   });
 });
