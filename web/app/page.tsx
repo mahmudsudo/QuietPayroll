@@ -95,17 +95,17 @@ export default function Home() {
   const hasSalaryQuery=useQuery({
     queryKey:["my-payroll-salary",PAYROLL_ADDRESS,address,batchNumber],
     queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"hasMySalary",args:[BigInt(batchNumber)],account:address!}),
-    enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner&&/^\\d+$/.test(batchNumber)&&BigInt(batchNumber)>0n,
+    enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner&&/^\d+$/.test(batchNumber)&&BigInt(batchNumber)>0n,
   });
   const salaryHandleQuery=useQuery({
     queryKey:["my-payroll-salary-handle",PAYROLL_ADDRESS,address,batchNumber],
     queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"myEncryptedSalary",args:[BigInt(batchNumber)],account:address!}),
-    enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner&&hasSalaryQuery.data===true,
+    enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner&&hasSalaryQuery.data===true&&/^\d+$/.test(batchNumber)&&BigInt(batchNumber)>0n,
   });
   const totalHandleQuery=useQuery({
     queryKey:["payroll-total-handle",PAYROLL_ADDRESS,address,batchNumber],
     queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"ownerEncryptedPayrollTotal",args:[BigInt(batchNumber)],account:address!}),
-    enabled:!!PAYROLL_ADDRESS&&isOwner&&totalAccessGranted,
+    enabled:!!PAYROLL_ADDRESS&&isOwner&&totalAccessGranted&&/^\d+$/.test(batchNumber)&&BigInt(batchNumber)>0n,
   });
   const salaryHandle=salaryHandleQuery.data as Hex|undefined;
   const totalHandle=totalHandleQuery.data as Hex|undefined;
@@ -208,7 +208,7 @@ export default function Home() {
   async function grantTotalAccess(){
     if(!PAYROLL_ADDRESS||!sdk.signer)return;
     setBusy(true);
-    try{const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"grantOwnerPayrollTotalAccess",args:[BigInt(batchNumber)]});await sdk.provider.waitForTransactionReceipt(tx);setTotalAccessGranted(true);setStatus("Owner ACL access granted for the encrypted aggregate. Decrypting requires a separate user permit.");await queryClient.invalidateQueries();}
+    try{if(!/^\d+$/.test(batchNumber)||BigInt(batchNumber)<=0n)throw new Error("Enter a valid payroll batch number.");const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"grantOwnerPayrollTotalAccess",args:[BigInt(batchNumber)]});await sdk.provider.waitForTransactionReceipt(tx);setTotalAccessGranted(true);setStatus("Owner ACL access granted for the encrypted aggregate. Decrypting requires a separate user permit.");await queryClient.invalidateQueries();}
     catch(e){setStatus(e instanceof Error?e.message:"Could not grant payroll total access.");}
     finally{setBusy(false);}
   }
