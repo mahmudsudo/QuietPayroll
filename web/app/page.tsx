@@ -22,6 +22,8 @@ function formatClearValue(value: unknown, decimals: number): string | null {
   return formatUnits(BigInt(value as string | number | bigint), decimals);
 }
 
+const mintAbi = [{type:"function",name:"mint",stateMutability:"nonpayable",inputs:[{name:"to",type:"address"},{name:"amount",type:"uint256"}],outputs:[]}] as const;
+
 const payrollAbi = [
   { type:"function", name:"owner", stateMutability:"view", inputs:[], outputs:[{type:"address"}] },
   { type:"function", name:"batchCount", stateMutability:"view", inputs:[], outputs:[{type:"uint256"}] },
@@ -147,6 +149,14 @@ export default function Home() {
     finally{setBusy(false);}
   }
 
+  async function doMint(){
+    if(!token||!sdk.signer||!address)return;
+    setBusy(true);
+    try{const amount=parseUnits("10",token.underlying.decimals);const tx=await sdk.signer.writeContract({address:token.tokenAddress,abi:mintAbi,functionName:"mint",args:[address,amount]});await sdk.provider.waitForTransactionReceipt(tx);setStatus("Minted 10 test "+token.underlying.symbol+". Shield it into your confidential balance next.");await queryClient.invalidateQueries();}
+    catch(e){setStatus(e instanceof Error?e.message:"Test-token mint failed.");}
+    finally{setBusy(false);}
+  }
+
   async function doShield(){
     if(!token) return;
     setBusy(true);
@@ -228,7 +238,7 @@ export default function Home() {
         {!tokenPermitReady&&<button className="secondary" onClick={authorize} disabled={busy||!address}>Authorize private balance and payroll reads</button>}
         {tokenPermitReady&&<p className="success">Decryption permit active for the selected token.</p>}
         <div className="two-col">
-          <div className="subpanel"><h3>Shield public USDC</h3><p>Convert public USDCMock into a confidential balance.</p><label>Amount</label><input value={shieldAmount} onChange={e=>setShieldAmount(e.target.value)} inputMode="decimal"/><button onClick={doShield} disabled={busy||!address||!onCorrectChain}>Shield USDC</button></div>
+          <div className="subpanel"><h3>Get test USDCMock</h3><p>Mint 10 mock tokens to this wallet on BNB testnet, then shield them.</p><button className="secondary" onClick={doMint} disabled={busy||!address||!onCorrectChain||!token}>Mint 10 test tokens</button><h3 style={{marginTop:18}}>Shield public USDC</h3><p>Convert public USDCMock into a confidential balance.</p><label>Amount</label><input value={shieldAmount} onChange={e=>setShieldAmount(e.target.value)} inputMode="decimal"/><button onClick={doShield} disabled={busy||!address||!onCorrectChain}>Shield USDC</button></div>
           <div className="subpanel"><h3>Unshield to public USDC</h3><p>Move confidential funds back to the public token.</p><label>Amount</label><input value={unshieldAmount} onChange={e=>setUnshieldAmount(e.target.value)} inputMode="decimal"/><button onClick={doUnshield} disabled={busy||!address||!onCorrectChain||!tokenPermitReady}>Unshield USDC</button></div>
         </div>
       </>}
