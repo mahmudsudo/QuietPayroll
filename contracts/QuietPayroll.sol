@@ -6,8 +6,8 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
 /**
  * @title QuietPayroll
- * @notice Confidential salary ledger. Employee identities and batch membership
- * are public; salary values and the aggregate payroll total are encrypted.
+ * @notice Batch-scoped confidential salary ledger. Employee addresses and
+ * batch membership are public; salary values and each batch total are encrypted.
  * @dev Records encrypted amounts only. It does not transfer tokens or prove
  * payroll funding. Unaudited hackathon prototype.
  */
@@ -16,13 +16,13 @@ contract QuietPayroll is ZamaEthereumConfig {
     uint256 public batchCount;
 
     mapping(uint256 batchNumber => bytes32 batchId) public batchIds;
-    mapping(address employee => euint64 salary) private _salary;
-    mapping(address employee => bool exists) private _hasSalary;
-    euint64 private _encryptedPayrollTotal;
-    bool private _hasPayrollTotal;
+    mapping(uint256 batchNumber => mapping(address employee => euint64 salary)) private _salary;
+    mapping(uint256 batchNumber => mapping(address employee => bool exists)) private _hasSalary;
+    mapping(uint256 batchNumber => euint64 total) private _encryptedPayrollTotal;
+    mapping(uint256 batchNumber => bool exists) private _hasPayrollTotal;
 
     event PayrollBatchOpened(uint256 indexed batchNumber, bytes32 indexed batchId);
-    event PayrollTotalAccessGranted(address indexed owner);
+    event PayrollTotalAccessGranted(address indexed owner, uint256 indexed batchNumber);
     event PayrollEntryRecorded(
         uint256 indexed batchNumber,
         bytes32 indexed batchId,
@@ -51,9 +51,8 @@ contract QuietPayroll is ZamaEthereumConfig {
     }
 
     /**
-     * @notice Replace an employee's encrypted salary and update encrypted total.
-     * @dev Input is encrypted off-chain for this contract and accompanied by
-     *      its FHE input proof. Only the employee and contract receive ACL access.
+     * @notice Set or replace one employee's encrypted salary within a batch.
+     * @dev The aggregate is scoped to the same batch; prior batches are unchanged.
      */
     function setEncryptedSalary(
         uint256 batchNumber,
@@ -71,43 +70,51 @@ contract QuietPayroll is ZamaEthereumConfig {
         FHE.allowThis(newSalary);
         FHE.allow(newSalary, employee);
 
-        euint64 total = _hasPayrollTotal ? _encryptedPayrollTotal : FHE.asEuint64(0);
-        if (_hasSalary[employee]) {
-            total = FHE.sub(total, _salary[employee]);
+        euint64 total = _hasPayrollTotal[batchNumber]
+            ? _encryptedPayrollTotal[batchNumber]
+            : FHE.asEuint64(0);
+        if (_hasSalary[batchNumber][employee]) {
+            total = FHE.sub(total, _salary[batchNumber][employee]);
         }
-        _encryptedPayrollTotal = FHE.add(total, newSalary);
-        _hasPayrollTotal = true;
-        FHE.allowThis(_encryptedPayrollTotal);
+        _encryptedPayrollTotal[batchNumber] = FHE.add(total, newSalary);
+        _hasPayrollTotal[batchNumber] = true;
+        FHE.allowThis(_encryptedPayrollTotal[batchNumber]);
 
-        _salary[employee] = newSalary;
-        _hasSalary[employee] = true;
+        _salary[batchNumber][employee] = newSalary;
+        _hasSalary[batchNumber][employee] = true;
 
         emit PayrollEntryRecorded(batchNumber, batchId, employee, euint64.unwrap(newSalary));
         return newSalary;
     }
 
-    function myEncryptedSalary() external view returns (euint64) {
-        require(_hasSalary[msg.sender], "No salary recorded");
-        return _salary[msg.sender];
+    function myEncryptedSalary(uint256 batchNumber) external view returns (euint64) {
+        if (batchNumber == 0 || batchNumber > batchCount) revert InvalidBatch();
+        require(_hasSalary[batchNumber][msg.sender], "No salary recorded");
+        return _salary[batchNumber][msg.sender];
     }
 
-    function hasMySalary() external view returns (bool) {
-        return _hasSalary[msg.sender];
+    function hasMySalary(uint256 batchNumber) external view returns (bool) {
+        if (batchNumber == 0 || batchNumber > batchCount) return false;
+        return _hasSalary[batchNumber][msg.sender];
     }
 
     /**
-     * @notice Grant the payroll owner ACL access to decrypt the encrypted aggregate.
-     * @dev This is an explicit, auditable opt-in. The aggregate remains encrypted on-chain.
+     * @notice Grant the owner ACL access to one batch's encrypted payroll total.
+     * @dev Explicit and auditable; the total remains encrypted on-chain.
      */
-    function grantOwnerPayrollTotalAccess() external onlyOwner returns (euint64) {
-        if (!_hasPayrollTotal) revert NoPayrollTotal();
-        FHE.allow(_encryptedPayrollTotal, msg.sender);
-        emit PayrollTotalAccessGranted(msg.sender);
-        return _encryptedPayrollTotal;
+    function grantOwnerPayrollTotalAccess(uint256 batchNumber) external onlyOwner returns (euint64) {
+        if (batchNumber == 0 || batchNumber > batchCount || !_hasPayrollTotal[batchNumber]) {
+            revert NoPayrollTotal();
+        }
+        FHE.allow(_encryptedPayrollTotal[batchNumber], msg.sender);
+        emit PayrollTotalAccessGranted(msg.sender, batchNumber);
+        return _encryptedPayrollTotal[batchNumber];
     }
 
-    function ownerEncryptedPayrollTotal() external view onlyOwner returns (euint64) {
-        if (!_hasPayrollTotal) revert NoPayrollTotal();
-        return _encryptedPayrollTotal;
+    function ownerEncryptedPayrollTotal(uint256 batchNumber) external view onlyOwner returns (euint64) {
+        if (batchNumber == 0 || batchNumber > batchCount || !_hasPayrollTotal[batchNumber]) {
+            revert NoPayrollTotal();
+        }
+        return _encryptedPayrollTotal[batchNumber];
     }
 }
