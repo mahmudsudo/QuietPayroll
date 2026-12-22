@@ -182,7 +182,7 @@ export default function Home() {
       if(!batchId||!/^0x[0-9a-fA-F]{64}$/.test(batchId))throw new Error("Open a batch first or enter its bytes32 ID.");
       const amount=parseUnits(salary,token.underlying.decimals);if(amount<=0n)throw new Error("Enter a positive salary.");
       const encrypted=await encrypt.mutateAsync({values:[{value:amount,type:"euint64"}],contractAddress:PAYROLL_ADDRESS,userAddress:address});
-      const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"setEncryptedSalary",args:[BigInt(batchNumber),batchId,getAddress(employee),encrypted.encryptedValues[0],encrypted.inputProof as Hex]});
+      const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"setEncryptedSalary",args:[BigInt(batchNumber),batchId as Hex,getAddress(employee),encrypted.encryptedValues[0] as Hex,encrypted.inputProof as Hex]});
       await sdk.provider.waitForTransactionReceipt(tx);
       setStatus("Encrypted salary recorded. The employee can decrypt only their own salary handle.");
       await queryClient.invalidateQueries();
