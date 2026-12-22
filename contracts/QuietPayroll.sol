@@ -22,6 +22,7 @@ contract QuietPayroll is ZamaEthereumConfig {
     bool private _hasPayrollTotal;
 
     event PayrollBatchOpened(uint256 indexed batchNumber, bytes32 indexed batchId);
+    event PayrollTotalAccessGranted(address indexed owner);
     event PayrollEntryRecorded(
         uint256 indexed batchNumber,
         bytes32 indexed batchId,
@@ -101,6 +102,12 @@ contract QuietPayroll is ZamaEthereumConfig {
     function grantOwnerPayrollTotalAccess() external onlyOwner returns (euint64) {
         if (!_hasPayrollTotal) revert NoPayrollTotal();
         FHE.allow(_encryptedPayrollTotal, msg.sender);
+        emit PayrollTotalAccessGranted(msg.sender);
+        return _encryptedPayrollTotal;
+    }
+
+    function ownerEncryptedPayrollTotal() external view onlyOwner returns (euint64) {
+        if (!_hasPayrollTotal) revert NoPayrollTotal();
         return _encryptedPayrollTotal;
     }
 }
