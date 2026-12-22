@@ -19,6 +19,7 @@ QuietPayroll combines an encrypted salary ledger with Zama's confidential-token 
 
 The web app uses the official Zama React SDK on BNB Smart Chain Testnet to discover confidential token wrappers and perform:
 
+- Mint 10 test USDCMock units to the connected wallet.
 - Public USDCMock → confidential cUSDCMock shielding.
 - Confidential cUSDCMock → confidential employee payout.
 - Confidential balance decryption after an explicit permit.
