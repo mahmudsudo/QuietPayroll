@@ -93,18 +93,18 @@ export default function Home() {
   });
   const isOwner=!!address&&!!ownerQuery.data&&address.toLowerCase()===String(ownerQuery.data).toLowerCase();
   const hasSalaryQuery=useQuery({
-    queryKey:["my-payroll-salary",PAYROLL_ADDRESS,address],
-    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"hasMySalary",account:address!}),
-    enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner,
+    queryKey:["my-payroll-salary",PAYROLL_ADDRESS,address,batchNumber],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"hasMySalary",args:[BigInt(batchNumber)],account:address!}),
+    enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner&&/^\\d+$/.test(batchNumber)&&BigInt(batchNumber)>0n,
   });
   const salaryHandleQuery=useQuery({
-    queryKey:["my-payroll-salary-handle",PAYROLL_ADDRESS,address],
-    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"myEncryptedSalary",account:address!}),
+    queryKey:["my-payroll-salary-handle",PAYROLL_ADDRESS,address,batchNumber],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"myEncryptedSalary",args:[BigInt(batchNumber)],account:address!}),
     enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner&&hasSalaryQuery.data===true,
   });
   const totalHandleQuery=useQuery({
-    queryKey:["payroll-total-handle",PAYROLL_ADDRESS,address],
-    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"ownerEncryptedPayrollTotal",account:address!}),
+    queryKey:["payroll-total-handle",PAYROLL_ADDRESS,address,batchNumber],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"ownerEncryptedPayrollTotal",args:[BigInt(batchNumber)],account:address!}),
     enabled:!!PAYROLL_ADDRESS&&isOwner&&totalAccessGranted,
   });
   const salaryHandle=salaryHandleQuery.data as Hex|undefined;
@@ -208,7 +208,7 @@ export default function Home() {
   async function grantTotalAccess(){
     if(!PAYROLL_ADDRESS||!sdk.signer)return;
     setBusy(true);
-    try{const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"grantOwnerPayrollTotalAccess",args:[]});await sdk.provider.waitForTransactionReceipt(tx);setTotalAccessGranted(true);setStatus("Owner ACL access granted for the encrypted aggregate. Decrypting requires a separate user permit.");await queryClient.invalidateQueries();}
+    try{const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"grantOwnerPayrollTotalAccess",args:[BigInt(batchNumber)]});await sdk.provider.waitForTransactionReceipt(tx);setTotalAccessGranted(true);setStatus("Owner ACL access granted for the encrypted aggregate. Decrypting requires a separate user permit.");await queryClient.invalidateQueries();}
     catch(e){setStatus(e instanceof Error?e.message:"Could not grant payroll total access.");}
     finally{setBusy(false);}
   }
@@ -261,8 +261,8 @@ export default function Home() {
         {isOwner?<div className="two-col">
           <div className="subpanel"><h3>Open payroll batch</h3><label>Batch label</label><input value={batchName} onChange={e=>setBatchName(e.target.value)}/><button onClick={openBatch} disabled={busy||!onCorrectChain}>Open batch</button>{batchId&&<p className="meta">Batch #{batchNumber} · {batchId}</p>}</div>
           <div className="subpanel"><h3>Encrypt employee salary</h3><label>Employee address</label><input value={employee} onChange={e=>setEmployee(e.target.value)} placeholder="0x…"/><label>Salary amount ({token?.underlying.symbol??"USDC"})</label><input value={salary} onChange={e=>setSalary(e.target.value)} inputMode="decimal"/><button onClick={recordSalary} disabled={busy||!onCorrectChain||!batchId||!token}>Encrypt and record salary</button></div>
-        </div>:<div className="subpanel"><h3>Your salary record</h3>{hasSalaryQuery.data===true?payrollPermitReady?<p className="success">Your encrypted salary: {salaryDecrypt.isPending?"Decrypting…":(formatClearValue(salaryDecrypt.data?.[salaryHandle!],token?.underlying.decimals??6)??"Waiting for decryption")+" "+(token?.underlying.symbol??"USDC")}</p>:<button className="secondary" onClick={authorize} disabled={busy}>Authorize salary decryption</button>:<p>No salary record found for this wallet.</p>}</div>}
-        {isOwner&&<div className="subpanel"><h3>Encrypted payroll total</h3><p>The aggregate remains encrypted. The owner must explicitly grant ACL access, then authorize user decryption with a permit.</p><button className="secondary" onClick={grantTotalAccess} disabled={busy||!onCorrectChain}>Grant owner access to payroll total</button>{totalAccessGranted&&!payrollPermitReady&&<button className="secondary" onClick={authorize} disabled={busy}>Authorize payroll aggregate decryption</button>}{totalAccessGranted&&payrollPermitReady&&<p className="success">{totalDecrypt.isPending?"Decrypting aggregate…":(formatClearValue(totalDecrypt.data?.[totalHandle!],token?.underlying.decimals??6)??"Aggregate handle pending")+" "+(token?.underlying.symbol??"USDC")}</p>}</div>}
+        </div>:<div className="subpanel"><h3>Your salary record</h3><label>Payroll batch number</label><input value={batchNumber} onChange={e=>setBatchNumber(e.target.value)} inputMode="numeric"/>{hasSalaryQuery.data===true?payrollPermitReady?<p className="success">Your encrypted salary: {salaryDecrypt.isPending?"Decrypting…":(formatClearValue(salaryDecrypt.data?.[salaryHandle!],token?.underlying.decimals??6)??"Waiting for decryption")+" "+(token?.underlying.symbol??"USDC")}</p>:<button className="secondary" onClick={authorize} disabled={busy}>Authorize salary decryption</button>:<p>No salary record found for this wallet.</p>}</div>}
+        {isOwner&&<div className="subpanel"><h3>Encrypted payroll total · Batch {batchNumber}</h3><p>The aggregate remains encrypted for this batch. The owner must explicitly grant ACL access, then authorize user decryption with a permit.</p><button className="secondary" onClick={grantTotalAccess} disabled={busy||!onCorrectChain}>Grant owner access to payroll total</button>{totalAccessGranted&&!payrollPermitReady&&<button className="secondary" onClick={authorize} disabled={busy}>Authorize payroll aggregate decryption</button>}{totalAccessGranted&&payrollPermitReady&&<p className="success">{totalDecrypt.isPending?"Decrypting aggregate…":(formatClearValue(totalDecrypt.data?.[totalHandle!],token?.underlying.decimals??6)??"Aggregate handle pending")+" "+(token?.underlying.symbol??"USDC")}</p>}</div>}
       </>}
     </section>
 
