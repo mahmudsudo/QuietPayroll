@@ -51,9 +51,9 @@ describe("QuietPayroll", function () {
 
   it("does not expose another employee's salary handle through the caller getter", async function () {
     const { payroll, employee } = await deploy();
-    await expect(payroll.connect(employee).myEncryptedSalary())
+    await expect(payroll.connect(employee).myEncryptedSalary(1))
       .to.be.revertedWith("No salary recorded");
-    expect(await payroll.connect(employee).hasMySalary()).to.equal(false);
+    expect(await payroll.connect(employee).hasMySalary(1)).to.equal(false);
   });
 });
 
@@ -84,20 +84,47 @@ describe("QuietPayroll encrypted salary flow", function () {
     const [owner] = await ethers.getSigners();
     const emptyPayroll = await ethers.deployContract("QuietPayroll");
     await emptyPayroll.waitForDeployment();
-    await expect(emptyPayroll.ownerEncryptedPayrollTotal())
+    await expect(emptyPayroll.ownerEncryptedPayrollTotal(1))
       .to.be.revertedWithCustomError(emptyPayroll, "NoPayrollTotal");
 
     const { payroll } = await deployWithSalary();
-    await expect(payroll.grantOwnerPayrollTotalAccess())
+    await expect(payroll.grantOwnerPayrollTotalAccess(1))
       .to.emit(payroll, "PayrollTotalAccessGranted")
-      .withArgs(owner.address);
-    const totalHandle = await payroll.ownerEncryptedPayrollTotal();
+      .withArgs(owner.address, 1);
+    const totalHandle = await payroll.ownerEncryptedPayrollTotal(1);
     expect(totalHandle).to.not.equal(ethers.ZeroHash);
   });
 
   it("does not allow employees or outsiders to grant owner total access", async function () {
     const { payroll, employee } = await deployWithSalary();
-    await expect(payroll.connect(employee).grantOwnerPayrollTotalAccess())
+    await expect(payroll.connect(employee).grantOwnerPayrollTotalAccess(1))
       .to.be.revertedWithCustomError(payroll, "OnlyOwner");
+  });
+});
+
+
+describe("QuietPayroll batch isolation", function () {
+  it("keeps employee salary records and encrypted totals separate by batch", async function () {
+    const { payroll, owner, employee } = await (async () => {
+      const [owner, employee] = await ethers.getSigners();
+      const payroll = await ethers.deployContract("QuietPayroll");
+      await payroll.waitForDeployment();
+      const firstId = ethers.id("batch-one");
+      const secondId = ethers.id("batch-two");
+      await payroll.openBatch(firstId);
+      const first = await fhevm.createEncryptedInput(await payroll.getAddress(), owner.address).add64(10_000).encrypt();
+      await payroll.setEncryptedSalary(1, firstId, employee.address, first.handles[0], first.inputProof);
+      await payroll.openBatch(secondId);
+      return { payroll, owner, employee, secondId };
+    })();
+
+    expect(await payroll.connect(employee).hasMySalary(1)).to.equal(true);
+    expect(await payroll.connect(employee).hasMySalary(2)).to.equal(false);
+    const second = await fhevm.createEncryptedInput(await payroll.getAddress(), owner.address).add64(20_000).encrypt();
+    await payroll.setEncryptedSalary(2, await payroll.batchIds(2), employee.address, second.handles[0], second.inputProof);
+    expect(await payroll.connect(employee).hasMySalary(2)).to.equal(true);
+    await expect(payroll.grantOwnerPayrollTotalAccess(2))
+      .to.emit(payroll, "PayrollTotalAccessGranted")
+      .withArgs(owner.address, 2);
   });
 });
