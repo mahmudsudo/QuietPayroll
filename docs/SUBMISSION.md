@@ -22,7 +22,7 @@ The custom ledger does not itself move tokens. Payouts use the confidential toke
 ## Demo sequence
 1. Connect a wallet to BNB Smart Chain Testnet.
 2. Select cUSDCMock from the registry and authorize a decryption permit.
-3. Shield a small amount of USDCMock into confidential balance.
+3. Mint 10 test USDCMock units, then shield a small amount into confidential balance.
 4. Send a confidential payout to an employee test wallet.
 5. Deploy QuietPayroll using the GitHub Actions workflow if not already deployed.
 6. Open a payroll batch and submit an encrypted salary.
