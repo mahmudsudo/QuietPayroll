@@ -54,6 +54,10 @@ Code: https://github.com/mahmudsudo/veilpay
 
 2:40–3:00 — Close: explain why confidentiality is essential to payroll and show repo, deployed app and BNB testnet contract.
 
+## Previous-season Zama community bonus
+
+The earlier VeilRun submission was made under the same GitHub account (mahmudsudo) in a previous Zama Developer Program season. Zama's published bonus rules say a prior-season submitter can share the additional 10,000 cUSDT pool if they win any BNB Privacy Hackathon track with a project that integrates Zama Protocol, using the same GitHub account. This is a shared pool, not a guaranteed 10,000 cUSDT per winner.
+
 ## Submission checklist
 - [x] Public source repository
 - [x] Live web app on Render
