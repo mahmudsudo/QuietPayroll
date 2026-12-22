@@ -1,0 +1,257 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  createPublicClient, http, formatUnits, parseUnits, keccak256, stringToHex, getAddress,
+  isAddress, type Address, type Hex,
+} from "viem";
+import {
+  useZamaSDK, useListPairs, useHasPermit, useGrantPermit, useConfidentialBalance,
+  useShield, useUnshield, useConfidentialTransfer, useEncrypt, useDecryptValues,
+} from "@zama-fhe/react-sdk";
+import type { TokenWrapperPairWithMetadata } from "@zama-fhe/sdk";
+import { bscTestnet, BSC_TESTNET_RPC_URL, BSC_TESTNET_CHAIN_ID_HEX, BSC_TESTNET_EXPLORER } from "@/lib/config";
+import { getEthereumProvider } from "@/lib/ethereum";
+
+const PAYROLL_ADDRESS = process.env.NEXT_PUBLIC_PAYROLL_ADDRESS as Address | undefined;
+const publicClient = createPublicClient({ chain: bscTestnet, transport: http(BSC_TESTNET_RPC_URL) });
+
+const payrollAbi = [
+  { type:"function", name:"owner", stateMutability:"view", inputs:[], outputs:[{type:"address"}] },
+  { type:"function", name:"batchCount", stateMutability:"view", inputs:[], outputs:[{type:"uint256"}] },
+  { type:"function", name:"openBatch", stateMutability:"nonpayable", inputs:[{name:"batchId",type:"bytes32"}], outputs:[{type:"uint256"}] },
+  { type:"function", name:"setEncryptedSalary", stateMutability:"nonpayable", inputs:[
+    {name:"batchNumber",type:"uint256"},{name:"batchId",type:"bytes32"},{name:"employee",type:"address"},{name:"encryptedAmount",type:"bytes32"},{name:"inputProof",type:"bytes"}
+  ], outputs:[{name:"salaryHandle",type:"bytes32"}] },
+  { type:"function", name:"hasMySalary", stateMutability:"view", inputs:[], outputs:[{type:"bool"}] },
+  { type:"function", name:"myEncryptedSalary", stateMutability:"view", inputs:[], outputs:[{type:"bytes32"}] },
+  { type:"function", name:"grantOwnerPayrollTotalAccess", stateMutability:"nonpayable", inputs:[], outputs:[{type:"bytes32"}] },
+  { type:"function", name:"ownerEncryptedPayrollTotal", stateMutability:"view", inputs:[], outputs:[{type:"bytes32"}] },
+] as const;
+
+declare global {
+  interface Window { ethereum?: { request(args:{method:string;params?:unknown[]}):Promise<unknown>; on?(event:string,listener:(...args:unknown[])=>void):void; removeListener?(event:string,listener:(...args:unknown[])=>void):void } }
+}
+
+export default function Home() {
+  const [address,setAddress]=useState<Address|undefined>();
+  const [chainId,setChainId]=useState<string>();
+  const [connecting,setConnecting]=useState(false);
+  const [selectedToken,setSelectedToken]=useState<Address|undefined>();
+  const [status,setStatus]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [shieldAmount,setShieldAmount]=useState("100");
+  const [unshieldAmount,setUnshieldAmount]=useState("10");
+  const [employee,setEmployee]=useState("");
+  const [salary,setSalary]=useState("1000");
+  const [batchName,setBatchName]=useState("December 2026");
+  const [batchNumber,setBatchNumber]=useState("1");
+  const [batchId,setBatchId]=useState("");
+  const [totalAccessGranted,setTotalAccessGranted]=useState(false);
+  const [payoutRecipient,setPayoutRecipient]=useState("");
+  const [payoutAmount,setPayoutAmount]=useState("100");
+
+  const sdk=useZamaSDK();
+  const queryClient=useQueryClient();
+  const {data:pairsData,isPending:pairsPending,isError:pairsError}=useListPairs({metadata:true});
+  const pairs=useMemo(()=>((pairsData?.items??[]).filter((p):p is TokenWrapperPairWithMetadata=>p.isValid&&"underlying" in p)),[pairsData]);
+  const stablePairs=pairs.filter(p=>/usdc/i.test(p.underlying.symbol)||/usdc/i.test(p.confidential.symbol));
+  const tokenPairs=stablePairs.length?stablePairs:pairs;
+  const token=tokenPairs.find(p=>p.confidentialTokenAddress===selectedToken)??tokenPairs[0];
+  const tokenAddress=token?.confidentialTokenAddress;
+
+  const permitAddresses=[...(tokenAddress?[tokenAddress]:[]),...(PAYROLL_ADDRESS?[PAYROLL_ADDRESS]:[])];
+  const {data:hasTokenPermit}=useHasPermit({contractAddresses:tokenAddress?[tokenAddress]:[]});
+  const {data:hasPayrollPermit}=useHasPermit({contractAddresses:PAYROLL_ADDRESS?[PAYROLL_ADDRESS]:[]});
+  const grantPermit=useGrantPermit();
+  const {data:privateBalance,isLoading:balanceLoading,error:balanceError}=useConfidentialBalance(
+    {address:tokenAddress??("0x0000000000000000000000000000000000000000" as Address),account:address},
+    {enabled:!!address&&!!tokenAddress&&!!hasTokenPermit}
+  );
+  const shield=useShield({address:tokenAddress??("0x0000000000000000000000000000000000000000" as Address)});
+  const unshield=useUnshield(tokenAddress??("0x0000000000000000000000000000000000000000" as Address));
+  const confidentialTransfer=useConfidentialTransfer({address:tokenAddress??("0x0000000000000000000000000000000000000000" as Address)});
+  const encrypt=useEncrypt();
+
+  const ownerQuery=useQuery({
+    queryKey:["payroll-owner",PAYROLL_ADDRESS],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"owner"}),
+    enabled:!!PAYROLL_ADDRESS,
+  });
+  const countQuery=useQuery({
+    queryKey:["payroll-batch-count",PAYROLL_ADDRESS],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"batchCount"}),
+    enabled:!!PAYROLL_ADDRESS,
+  });
+  const isOwner=!!address&&!!ownerQuery.data&&address.toLowerCase()===String(ownerQuery.data).toLowerCase();
+  const hasSalaryQuery=useQuery({
+    queryKey:["my-payroll-salary",PAYROLL_ADDRESS,address],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"hasMySalary",account:address!}),
+    enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner,
+  });
+  const salaryHandleQuery=useQuery({
+    queryKey:["my-payroll-salary-handle",PAYROLL_ADDRESS,address],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"myEncryptedSalary",account:address!}),
+    enabled:!!PAYROLL_ADDRESS&&!!address&&!isOwner&&hasSalaryQuery.data===true,
+  });
+  const totalHandleQuery=useQuery({
+    queryKey:["payroll-total-handle",PAYROLL_ADDRESS,address],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"ownerEncryptedPayrollTotal",account:address!}),
+    enabled:!!PAYROLL_ADDRESS&&isOwner&&totalAccessGranted,
+  });
+  const salaryHandle=salaryHandleQuery.data as Hex|undefined;
+  const totalHandle=totalHandleQuery.data as Hex|undefined;
+  const salaryDecrypt=useDecryptValues(salaryHandle&&PAYROLL_ADDRESS?[{encryptedValue:salaryHandle,contractAddress:PAYROLL_ADDRESS}]:[],{enabled:!!salaryHandle&&!!hasPayrollPermit});
+  const totalDecrypt=useDecryptValues(totalHandle&&PAYROLL_ADDRESS?[{encryptedValue:totalHandle,contractAddress:PAYROLL_ADDRESS}]:[],{enabled:!!totalHandle&&!!hasPayrollPermit});
+
+  useEffect(()=>{
+    const eth=getEthereumProvider();
+    if(!eth)return;
+    Promise.all([eth.request({method:"eth_accounts"}),eth.request({method:"eth_chainId"})]).then(([accounts,chain])=>{
+      setAddress((accounts as string[])[0] as Address|undefined);setChainId(chain as string);
+    }).catch(()=>{});
+    const onAccounts=(accounts:unknown)=>setAddress(((accounts as string[])[0]??undefined) as Address|undefined);
+    const onChain=(chain:unknown)=>setChainId(chain as string);
+    eth.on?.("accountsChanged",onAccounts);eth.on?.("chainChanged",onChain);
+    return()=>{eth.removeListener?.("accountsChanged",onAccounts);eth.removeListener?.("chainChanged",onChain);};
+  },[]);
+
+  async function connectWallet(){
+    setConnecting(true);setStatus("");
+    try{
+      if(!window.ethereum)throw new Error("Install MetaMask, Rabby or another EVM wallet.");
+      const accounts=await window.ethereum.request({method:"eth_requestAccounts"}) as string[];
+      let chain=await window.ethereum.request({method:"eth_chainId"}) as string;
+      if(chain!==BSC_TESTNET_CHAIN_ID_HEX){
+        try{await window.ethereum.request({method:"wallet_switchEthereumChain",params:[{chainId:BSC_TESTNET_CHAIN_ID_HEX}]});}
+        catch(error){if((error as {code?:number}).code===4902)await window.ethereum.request({method:"wallet_addEthereumChain",params:[{chainId:BSC_TESTNET_CHAIN_ID_HEX,chainName:"BNB Smart Chain Testnet",nativeCurrency:{name:"tBNB",symbol:"tBNB",decimals:18},rpcUrls:[BSC_TESTNET_RPC_URL],blockExplorerUrls:[BSC_TESTNET_EXPLORER]}]});else throw error;}
+        chain=await window.ethereum.request({method:"eth_chainId"}) as string;
+      }
+      setAddress(accounts[0] as Address|undefined);setChainId(chain);
+      if(chain!==BSC_TESTNET_CHAIN_ID_HEX)throw new Error("Switch to BNB Smart Chain Testnet (chain ID 97).");
+      setStatus("Wallet connected to BNB Smart Chain Testnet.");
+    }catch(e){setStatus(e instanceof Error?e.message:"Wallet connection failed.");}
+    finally{setConnecting(false);}
+  }
+
+  async function authorize(){
+    setBusy(true);
+    try{if(!permitAddresses.length)throw new Error("No confidential contract available yet.");await grantPermit.mutateAsync(permitAddresses);setStatus("Decryption permit granted for the selected confidential token and payroll ledger.");}
+    catch(e){setStatus(e instanceof Error?e.message:"Permit request failed.");}
+    finally{setBusy(false);}
+  }
+
+  async function doShield(){
+    if(!token) return;
+    setBusy(true);
+    try{const amount=parseUnits(shieldAmount,token.underlying.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");const result=await shield.mutateAsync({amount,approvalStrategy:"exact",onApprovalSubmitted:()=>setStatus("ERC-20 approval submitted…"),onShieldSubmitted:()=>setStatus("Shield transaction submitted…")});setStatus("Shielded successfully: "+result.txHash);await queryClient.invalidateQueries();}
+    catch(e){setStatus(e instanceof Error?e.message:"Shield failed.");}
+    finally{setBusy(false);}
+  }
+
+  async function doUnshield(){
+    if(!token)return;
+    setBusy(true);
+    try{const amount=parseUnits(unshieldAmount,token.confidential.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");const result=await unshield.mutateAsync({amount,onUnwrapSubmitted:()=>setStatus("Unwrap submitted…"),onFinalizing:()=>setStatus("Waiting for Zama decryption proof…"),onFinalizeSubmitted:()=>setStatus("Finalizing public USDC…")});setStatus("Unshield completed: "+result.txHash);await queryClient.invalidateQueries();}
+    catch(e){setStatus(e instanceof Error?e.message:"Unshield failed.");}
+    finally{setBusy(false);}
+  }
+
+  async function doPayout(){
+    if(!token)return;
+    setBusy(true);
+    try{if(!isAddress(payoutRecipient))throw new Error("Enter a valid employee wallet address.");const amount=parseUnits(payoutAmount,token.confidential.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");const result=await confidentialTransfer.mutateAsync({to:getAddress(payoutRecipient),amount,onEncryptComplete:()=>setStatus("Encrypting payout amount…"),onTransferSubmitted:()=>setStatus("Confidential payout submitted…")});setStatus("Confidential payroll payout confirmed: "+result.txHash);await queryClient.invalidateQueries();}
+    catch(e){setStatus(e instanceof Error?e.message:"Confidential payout failed.");}
+    finally{setBusy(false);}
+  }
+
+  async function openBatch(){
+    if(!PAYROLL_ADDRESS||!sdk.signer) return;
+    setBusy(true);
+    try{const id=keccak256(stringToHex(batchName.trim()));const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"openBatch",args:[id]});await sdk.provider.waitForTransactionReceipt(tx);const count=await publicClient.readContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"batchCount"});setBatchNumber(String(count));setBatchId(id);setStatus("Payroll batch opened: "+id);await queryClient.invalidateQueries();}
+    catch(e){setStatus(e instanceof Error?e.message:"Could not open payroll batch.");}
+    finally{setBusy(false);}
+  }
+
+  async function recordSalary(){
+    if(!PAYROLL_ADDRESS||!sdk.signer||!address||!token)return;
+    setBusy(true);
+    try{
+      if(!isAddress(employee))throw new Error("Enter a valid employee wallet address.");
+      if(!batchId||!/^0x[0-9a-fA-F]{64}$/.test(batchId))throw new Error("Open a batch first or enter its bytes32 ID.");
+      const amount=parseUnits(salary,token.underlying.decimals);if(amount<=0n)throw new Error("Enter a positive salary.");
+      const encrypted=await encrypt.mutateAsync({values:[{value:amount,type:"euint64"}],contractAddress:PAYROLL_ADDRESS,userAddress:address});
+      const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"setEncryptedSalary",args:[BigInt(batchNumber),batchId,getAddress(employee),encrypted.encryptedValues[0],encrypted.inputProof]});
+      await sdk.provider.waitForTransactionReceipt(tx);
+      setStatus("Encrypted salary recorded. The employee can decrypt only their own salary handle.");
+      await queryClient.invalidateQueries();
+    }catch(e){setStatus(e instanceof Error?e.message:"Could not record encrypted salary.");}
+    finally{setBusy(false);}
+  }
+
+  async function grantTotalAccess(){
+    if(!PAYROLL_ADDRESS||!sdk.signer)return;
+    setBusy(true);
+    try{const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"grantOwnerPayrollTotalAccess",args:[]});await sdk.provider.waitForTransactionReceipt(tx);setTotalAccessGranted(true);setStatus("Owner ACL access granted for the encrypted aggregate. Decrypting requires a separate user permit.");await queryClient.invalidateQueries();}
+    catch(e){setStatus(e instanceof Error?e.message:"Could not grant payroll total access.");}
+    finally{setBusy(false);}
+  }
+
+  const onCorrectChain=chainId?.toLowerCase()===BSC_TESTNET_CHAIN_ID_HEX;
+  const tokenPermitReady=!!hasTokenPermit;
+  const payrollPermitReady=!!hasPayrollPermit;
+
+  return <main className="shell">
+    <header className="hero">
+      <div className="eyebrow">ZAMA × BNB CHAIN · PRIVACY HACKATHON</div>
+      <h1>Quiet<span>Payroll</span></h1>
+      <p>Keep salaries encrypted. Pay employees privately. Give auditors access only when explicitly authorized.</p>
+      <div className="hero-meta"><span>BNB Smart Chain Testnet</span><span>FHE-encrypted salary ledger</span><span>Confidential USDC payouts</span></div>
+      <button className="primary" onClick={connectWallet} disabled={connecting}>{connecting?"Connecting…":address?"Reconnect wallet":"Connect wallet"}</button>
+      {address&&<p className="wallet">{address} · {onCorrectChain?"Chain 97":"Wrong network"}</p>}
+    </header>
+
+    {!onCorrectChain&&<section className="notice"><strong>Connect to BNB Smart Chain Testnet.</strong><p>QuietPayroll uses Zama's BSC testnet preset and protocol contracts. Switch your wallet to chain ID 97.</p></section>}
+
+    <section className="panel">
+      <div className="section-head"><div><div className="eyebrow">01 / CONFIDENTIAL ASSET</div><h2>Private payroll balance</h2></div><span className="tag">cUSDCMock</span></div>
+      {pairsPending?<p>Loading Zama's BNB testnet token registry…</p>:pairsError?<p className="error">Could not read the confidential token wrapper registry.</p>:!tokenPairs.length?<p>No confidential token wrappers were found on this network.</p>:<>
+        <label>Confidential token</label>
+        <select value={token?.confidentialTokenAddress??""} onChange={e=>setSelectedToken(e.target.value as Address)}>{tokenPairs.map(p=><option key={p.confidentialTokenAddress} value={p.confidentialTokenAddress}>{p.confidential.symbol} · {p.underlying.symbol}</option>)}</select>
+        <div className="balance"><span>Encrypted balance</span><strong>{!tokenPermitReady?"Authorize to view":balanceLoading?"Decrypting…":balanceError?"Unavailable":privateBalance!==undefined?formatUnits(privateBalance,token?.confidential.decimals??6):"—"} {token?.confidential.symbol}</strong></div>
+        {!tokenPermitReady&&<button className="secondary" onClick={authorize} disabled={busy||!address}>Authorize private balance and payroll reads</button>}
+        {tokenPermitReady&&<p className="success">Decryption permit active for the selected token.</p>}
+        <div className="two-col">
+          <div className="subpanel"><h3>Shield public USDC</h3><p>Convert public USDCMock into a confidential balance.</p><label>Amount</label><input value={shieldAmount} onChange={e=>setShieldAmount(e.target.value)} inputMode="decimal"/><button onClick={doShield} disabled={busy||!address||!onCorrectChain}>Shield USDC</button></div>
+          <div className="subpanel"><h3>Unshield to public USDC</h3><p>Move confidential funds back to the public token.</p><label>Amount</label><input value={unshieldAmount} onChange={e=>setUnshieldAmount(e.target.value)} inputMode="decimal"/><button onClick={doUnshield} disabled={busy||!address||!onCorrectChain||!tokenPermitReady}>Unshield USDC</button></div>
+        </div>
+      </>}
+    </section>
+
+    <section className="panel">
+      <div className="section-head"><div><div className="eyebrow">02 / PRIVATE PAYOUT</div><h2>Pay an employee</h2></div><span className="tag">Encrypted amount</span></div>
+      <p>Transfers use Zama's confidential-token SDK. Recipient and amount remain encrypted in the token's on-chain balance state; wallet addresses and transaction timing remain public.</p>
+      <label>Employee wallet address</label><input value={payoutRecipient} onChange={e=>setPayoutRecipient(e.target.value)} placeholder="0x…"/>
+      <label>Amount ({token?.confidential.symbol??"cUSDC"})</label><input value={payoutAmount} onChange={e=>setPayoutAmount(e.target.value)} inputMode="decimal"/>
+      <button onClick={doPayout} disabled={busy||!address||!onCorrectChain||!token||!tokenPermitReady}>Send confidential payout</button>
+    </section>
+
+    <section className="panel">
+      <div className="section-head"><div><div className="eyebrow">03 / ENCRYPTED PAYROLL LEDGER</div><h2>Record salary</h2></div><span className="tag">Custom FHE contract</span></div>
+      {!PAYROLL_ADDRESS?<div className="notice"><strong>Payroll contract not deployed yet.</strong><p>Deploy QuietPayroll to BNB testnet, then set NEXT_PUBLIC_PAYROLL_ADDRESS in web/.env.local. Confidential token payouts above are already wired to Zama's deployed cUSDCMock wrapper.</p></div>:<>
+        <p>Only the payroll owner can open batches and write encrypted salary records. Employees can decrypt their own salary. The owner can separately authorize access to the encrypted aggregate.</p>
+        <p className="meta">Contract: <a href={BSC_TESTNET_EXPLORER+"/address/"+PAYROLL_ADDRESS} target="_blank" rel="noreferrer">{PAYROLL_ADDRESS}</a></p>
+        <p className="meta">Owner: {ownerQuery.data??"Loading…"} · Batch count: {countQuery.data?.toString()??"—"}</p>
+        {isOwner?<div className="two-col">
+          <div className="subpanel"><h3>Open payroll batch</h3><label>Batch label</label><input value={batchName} onChange={e=>setBatchName(e.target.value)}/><button onClick={openBatch} disabled={busy||!onCorrectChain}>Open batch</button>{batchId&&<p className="meta">Batch #{batchNumber} · {batchId}</p>}</div>
+          <div className="subpanel"><h3>Encrypt employee salary</h3><label>Employee address</label><input value={employee} onChange={e=>setEmployee(e.target.value)} placeholder="0x…"/><label>Salary amount ({token?.underlying.symbol??"USDC"})</label><input value={salary} onChange={e=>setSalary(e.target.value)} inputMode="decimal"/><button onClick={recordSalary} disabled={busy||!onCorrectChain||!batchId||!token}>Encrypt and record salary</button></div>
+        </div>:<div className="subpanel"><h3>Your salary record</h3>{hasSalaryQuery.data===true?payrollPermitReady?<p className="success">Your encrypted salary: {salaryDecrypt.isPending?"Decrypting…":salaryDecrypt.data?.[salaryHandle!]?.toString()??"Waiting for decryption"}</p>:<button className="secondary" onClick={authorize} disabled={busy}>Authorize salary decryption</button>:<p>No salary record found for this wallet.</p>}</div>}
+        {isOwner&&<div className="subpanel"><h3>Encrypted payroll total</h3><p>The aggregate remains encrypted. The owner must explicitly grant ACL access, then authorize user decryption with a permit.</p><button className="secondary" onClick={grantTotalAccess} disabled={busy||!onCorrectChain}>Grant owner access to payroll total</button>{totalAccessGranted&&payrollPermitReady&&<p className="success">{totalDecrypt.isPending?"Decrypting aggregate…":totalDecrypt.data?.[totalHandle!]?.toString()??"Aggregate handle pending"}</p>}</div>}
+      </>}
+    </section>
+
+    {status&&<div className="status" role="status">{status}</div>}
+    <footer><p>Prototype, not audited. BNB testnet only. Do not use real funds. FHE encrypts salary values and confidential token balances, but wallet addresses, contract calls and transaction timing remain public.</p><p>Powered by <a href="https://www.zama.org/" target="_blank" rel="noreferrer">Zama</a> · <a href="https://docs.zama.org/protocol/sdk" target="_blank" rel="noreferrer">Zama SDK</a></p></footer>
+  </main>;
+}
