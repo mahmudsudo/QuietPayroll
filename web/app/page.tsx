@@ -32,10 +32,10 @@ const payrollAbi = [
   { type:"function", name:"setEncryptedSalary", stateMutability:"nonpayable", inputs:[
     {name:"batchNumber",type:"uint256"},{name:"batchId",type:"bytes32"},{name:"employee",type:"address"},{name:"encryptedAmount",type:"bytes32"},{name:"inputProof",type:"bytes"}
   ], outputs:[{name:"salaryHandle",type:"bytes32"}] },
-  { type:"function", name:"hasMySalary", stateMutability:"view", inputs:[], outputs:[{type:"bool"}] },
-  { type:"function", name:"myEncryptedSalary", stateMutability:"view", inputs:[], outputs:[{type:"bytes32"}] },
-  { type:"function", name:"grantOwnerPayrollTotalAccess", stateMutability:"nonpayable", inputs:[], outputs:[{type:"bytes32"}] },
-  { type:"function", name:"ownerEncryptedPayrollTotal", stateMutability:"view", inputs:[], outputs:[{type:"bytes32"}] },
+  { type:"function", name:"hasMySalary", stateMutability:"view", inputs:[{name:"batchNumber",type:"uint256"}], outputs:[{type:"bool"}] },
+  { type:"function", name:"myEncryptedSalary", stateMutability:"view", inputs:[{name:"batchNumber",type:"uint256"}], outputs:[{type:"bytes32"}] },
+  { type:"function", name:"grantOwnerPayrollTotalAccess", stateMutability:"nonpayable", inputs:[{name:"batchNumber",type:"uint256"}], outputs:[{type:"bytes32"}] },
+  { type:"function", name:"ownerEncryptedPayrollTotal", stateMutability:"view", inputs:[{name:"batchNumber",type:"uint256"}], outputs:[{type:"bytes32"}] },
 ] as const;
 
 declare global {
