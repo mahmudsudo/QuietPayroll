@@ -236,7 +236,7 @@ export default function Home() {
 
     <section className="panel">
       <div className="section-head"><div><div className="eyebrow">02 / PRIVATE PAYOUT</div><h2>Pay an employee</h2></div><span className="tag">Encrypted amount</span></div>
-      <p>Transfers use Zama's confidential-token SDK. Recipient and amount remain encrypted in the token's on-chain balance state; wallet addresses and transaction timing remain public.</p>
+      <p>Transfers use Zama's confidential-token SDK. Recipient and amount remain encrypted in the token's on-chain balance state; wallet addresses and transaction timing remain public. This payout is a separate wallet-authorized transfer and is not automatically triggered by the salary ledger.</p>
       <label>Employee wallet address</label><input value={payoutRecipient} onChange={e=>setPayoutRecipient(e.target.value)} placeholder="0x…"/>
       <label>Amount ({token?.confidential.symbol??"cUSDC"})</label><input value={payoutAmount} onChange={e=>setPayoutAmount(e.target.value)} inputMode="decimal"/>
       <button onClick={doPayout} disabled={busy||!address||!onCorrectChain||!token||!tokenPermitReady}>Send confidential payout</button>
