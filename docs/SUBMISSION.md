@@ -14,7 +14,7 @@ One-line: Store salary values as FHE ciphertexts, let employees decrypt only the
 ## What it does
 QuietPayroll combines two layers.
 
-1. A custom FHE salary ledger. Salary inputs are encrypted client-side, stored as euint64 ciphertexts and updated through FHE arithmetic. Employees receive ACL permission for their own salary handle. The owner must explicitly grant ACL access to the encrypted payroll aggregate before decrypting it.
+1. A custom FHE salary ledger. Salary inputs are encrypted client-side, stored as euint64 ciphertexts within each payroll batch and updated through FHE arithmetic. Employees receive ACL permission for their own salary handle. The owner must explicitly grant ACL access to the encrypted payroll aggregate before decrypting it.
 2. Confidential USDCMock payouts using Zama's deployed cUSDCMock wrapper. The frontend discovers wrapper pairs from the on-chain registry and supports shielding, confidential transfers and unshielding.
 
 The custom ledger does not itself move tokens. Payouts use the confidential token wrapper. Wallet addresses, transaction timing and contract interactions remain public.
