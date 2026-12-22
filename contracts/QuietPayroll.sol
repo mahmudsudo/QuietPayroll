@@ -32,6 +32,7 @@ contract QuietPayroll is ZamaEthereumConfig {
     error OnlyOwner();
     error ZeroEmployee();
     error InvalidBatch();
+    error NoPayrollTotal();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert OnlyOwner();
@@ -91,5 +92,15 @@ contract QuietPayroll is ZamaEthereumConfig {
 
     function hasMySalary() external view returns (bool) {
         return _hasSalary[msg.sender];
+    }
+
+    /**
+     * @notice Grant the payroll owner ACL access to decrypt the encrypted aggregate.
+     * @dev This is an explicit, auditable opt-in. The aggregate remains encrypted on-chain.
+     */
+    function grantOwnerPayrollTotalAccess() external onlyOwner returns (euint64) {
+        if (!_hasPayrollTotal) revert NoPayrollTotal();
+        FHE.allow(_encryptedPayrollTotal, msg.sender);
+        return _encryptedPayrollTotal;
     }
 }
