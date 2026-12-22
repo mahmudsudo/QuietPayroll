@@ -31,7 +31,7 @@ export function Providers({ children }: { children: ReactNode }) {
   useEffect(() => {
     const ethereum = getEthereumProvider();
     if (!ethereum) return;
-    ethereum.request({ method: "eth_accounts" }).then((accounts) => {
+    ethereum.request({ method: "eth_accounts" }).then((accounts: unknown) => {
       liveAccounts.current = accounts as string[];
       seeded.current = true;
       if (liveAccounts.current.length) setWalletKey(k => k + 1);
