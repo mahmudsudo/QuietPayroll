@@ -41,6 +41,8 @@ The salary ledger and token payout are separate, explicit flows. The owner must 
 Demo: https://quietpayroll.onrender.com
 Code: https://github.com/mahmudsudo/veilpay
 
+@zama @BNBCHAIN #ZamaDeveloperProgram #BNBPrivacyHackathon
+
 ## 3-minute video outline
 0:00–0:25 — Problem: public salary amounts expose sensitive employee and company information. Payroll needs computation and settlement without making salary data public.
 
