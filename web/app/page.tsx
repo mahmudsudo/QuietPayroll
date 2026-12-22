@@ -15,6 +15,7 @@ import { bscTestnet, BSC_TESTNET_RPC_URL, BSC_TESTNET_CHAIN_ID_HEX, BSC_TESTNET_
 import { getEthereumProvider } from "@/lib/ethereum";
 
 const PAYROLL_ADDRESS = process.env.NEXT_PUBLIC_PAYROLL_ADDRESS as Address | undefined;
+const MAX_U64 = (1n << 64n) - 1n;
 const publicClient = createPublicClient({ chain: bscTestnet, transport: http(BSC_TESTNET_RPC_URL) });
 
 function formatClearValue(value: unknown, decimals: number): string | null {
@@ -160,7 +161,7 @@ export default function Home() {
   async function doShield(){
     if(!token) return;
     setBusy(true);
-    try{const amount=parseUnits(shieldAmount,token.underlying.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");const result=await shield.mutateAsync({amount,approvalStrategy:"exact",onApprovalSubmitted:()=>setStatus("ERC-20 approval submitted…"),onShieldSubmitted:()=>setStatus("Shield transaction submitted…")});setStatus("Shielded successfully: "+result.txHash);await queryClient.invalidateQueries();}
+    try{const amount=parseUnits(shieldAmount,token.underlying.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");if(amount>MAX_U64)throw new Error("Amount exceeds the encrypted token uint64 range.");const result=await shield.mutateAsync({amount,approvalStrategy:"exact",onApprovalSubmitted:()=>setStatus("ERC-20 approval submitted…"),onShieldSubmitted:()=>setStatus("Shield transaction submitted…")});setStatus("Shielded successfully: "+result.txHash);await queryClient.invalidateQueries();}
     catch(e){setStatus(e instanceof Error?e.message:"Shield failed.");}
     finally{setBusy(false);}
   }
@@ -168,7 +169,7 @@ export default function Home() {
   async function doUnshield(){
     if(!token)return;
     setBusy(true);
-    try{const amount=parseUnits(unshieldAmount,token.confidential.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");const result=await unshield.mutateAsync({amount,onUnwrapSubmitted:()=>setStatus("Unwrap submitted…"),onFinalizing:()=>setStatus("Waiting for Zama decryption proof…"),onFinalizeSubmitted:()=>setStatus("Finalizing public USDC…")});setStatus("Unshield completed: "+result.txHash);await queryClient.invalidateQueries();}
+    try{const amount=parseUnits(unshieldAmount,token.confidential.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");if(amount>MAX_U64)throw new Error("Amount exceeds the encrypted token uint64 range.");const result=await unshield.mutateAsync({amount,onUnwrapSubmitted:()=>setStatus("Unwrap submitted…"),onFinalizing:()=>setStatus("Waiting for Zama decryption proof…"),onFinalizeSubmitted:()=>setStatus("Finalizing public USDC…")});setStatus("Unshield completed: "+result.txHash);await queryClient.invalidateQueries();}
     catch(e){setStatus(e instanceof Error?e.message:"Unshield failed.");}
     finally{setBusy(false);}
   }
@@ -176,7 +177,7 @@ export default function Home() {
   async function doPayout(){
     if(!token)return;
     setBusy(true);
-    try{if(!isAddress(payoutRecipient))throw new Error("Enter a valid employee wallet address.");const amount=parseUnits(payoutAmount,token.confidential.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");const result=await confidentialTransfer.mutateAsync({to:getAddress(payoutRecipient),amount,onEncryptComplete:()=>setStatus("Encrypting payout amount…"),onTransferSubmitted:()=>setStatus("Confidential payout submitted…")});setStatus("Confidential payroll payout confirmed: "+result.txHash);await queryClient.invalidateQueries();}
+    try{if(!isAddress(payoutRecipient))throw new Error("Enter a valid employee wallet address.");const amount=parseUnits(payoutAmount,token.confidential.decimals);if(amount<=0n)throw new Error("Enter a positive amount.");if(amount>MAX_U64)throw new Error("Amount exceeds the encrypted token uint64 range.");const result=await confidentialTransfer.mutateAsync({to:getAddress(payoutRecipient),amount,onEncryptComplete:()=>setStatus("Encrypting payout amount…"),onTransferSubmitted:()=>setStatus("Confidential payout submitted…")});setStatus("Confidential payroll payout confirmed: "+result.txHash);await queryClient.invalidateQueries();}
     catch(e){setStatus(e instanceof Error?e.message:"Confidential payout failed.");}
     finally{setBusy(false);}
   }
@@ -195,7 +196,7 @@ export default function Home() {
     try{
       if(!isAddress(employee))throw new Error("Enter a valid employee wallet address.");
       if(!batchId||!/^0x[0-9a-fA-F]{64}$/.test(batchId))throw new Error("Open a batch first or enter its bytes32 ID.");
-      const amount=parseUnits(salary,token.underlying.decimals);if(amount<=0n)throw new Error("Enter a positive salary.");
+      const amount=parseUnits(salary,token.underlying.decimals);if(amount<=0n)throw new Error("Enter a positive salary.");if(amount>MAX_U64)throw new Error("Salary exceeds the encrypted uint64 range for this token.");
       const encrypted=await encrypt.mutateAsync({values:[{value:amount,type:"euint64"}],contractAddress:PAYROLL_ADDRESS,userAddress:address});
       const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"setEncryptedSalary",args:[BigInt(batchNumber),batchId as Hex,getAddress(employee),encrypted.encryptedValues[0] as Hex,encrypted.inputProof as Hex]});
       await sdk.provider.waitForTransactionReceipt(tx);
