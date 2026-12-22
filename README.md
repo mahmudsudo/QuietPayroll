@@ -1,23 +1,46 @@
-# QuietPayroll (formerly VeilPay)
+# QuietPayroll
 
-Confidential payroll ledger built with Zama FHEVM for the BNB Smart Chain testnet track.
+**Confidential payroll records and private stablecoin payouts on BNB Smart Chain testnet.**
 
-## What is implemented
+QuietPayroll combines an encrypted salary ledger with Zama's confidential-token primitives. The ledger keeps salary values encrypted on-chain. Employees can decrypt only their own salary record, and the owner must explicitly grant ACL access before reading the encrypted payroll aggregate. Private payouts use the confidential USDC wrapper discovered from Zama's on-chain wrapper registry.
 
-- Owner-controlled public payroll batch metadata.
-- Salary values accepted as FHE-encrypted uint64 inputs with input proofs.
-- Persistent ciphertext access granted to the employee and contract.
-- Encrypted payroll aggregate updated without exposing salary amounts.
-- Employees can retrieve only their own encrypted salary handle.
-- Salary replacement subtracts the previous encrypted salary before adding the new one.
+## Components
 
-## What remains
+### 1. Encrypted payroll ledger
 
-This contract records encrypted payroll values; it does not transfer tokens, prove that payroll is funded, implement payroll authorization workflows, or provide an auditor disclosure flow. Employee addresses and batch membership remain public. A production-ready submission still needs client-side input encryption/decryption using the Zama relayer SDK, end-to-end FHEVM tests, BNB testnet deployment, wallet UX, and demo evidence.
+- Owner opens payroll batches.
+- Owner encrypts salary inputs client-side and submits encrypted values with input proofs.
+- Contract stores encrypted salary per employee and updates an encrypted aggregate using FHE arithmetic.
+- Employee can retrieve and decrypt only their own encrypted salary handle.
+- Owner can explicitly grant ACL access to the encrypted aggregate, then decrypt it with a user permit.
+- No plaintext salary values are emitted in events or stored in public mappings.
 
-## Setup
+### 2. Confidential USDC payouts
 
-Node.js 20+ and npm 7+ are required.
+The web app uses the official Zama React SDK on BNB Smart Chain Testnet to discover confidential token wrappers and perform:
+
+- Public USDCMock → confidential cUSDCMock shielding.
+- Confidential cUSDCMock → confidential employee payout.
+- Confidential balance decryption after an explicit permit.
+- Confidential cUSDCMock → public USDCMock unshielding.
+
+Wallet addresses, transaction timing and contract interactions remain public. The transferred amount and confidential balance state are encrypted.
+
+### 3. Web app
+
+The Next.js app lives in `web/`.
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Copy `web/.env.example` to `web/.env.local`. Set `NEXT_PUBLIC_PAYROLL_ADDRESS` after deploying the contract to BNB Smart Chain Testnet. Without this address, the confidential-token flows still work but the custom salary ledger is shown as not deployed.
+
+## Contract development
+
+Node.js 22+.
 
 ```bash
 npm install
@@ -25,28 +48,35 @@ npm run compile
 npm test
 ```
 
-## BNB Smart Chain Testnet deployment
-
-Set a funded testnet private key and optional RPC override:
+Deploy the ledger:
 
 ```bash
-export PRIVATE_KEY=0x...
-export BSC_TESTNET_RPC_URL=https://bsc-testnet-dataseed.bnbchain.org
-npm run deploy:bsc-testnet
+BSC_TESTNET_RPC_URL=https://bsc-testnet.publicnode.com PRIVATE_KEY=0x... npm run deploy:bsc-testnet
 ```
 
-The deployment script refuses to run unless the selected network is `bscTestnet` (chain ID 97).
+Keep the deployer private key out of source control and browser environment variables. The deployment script prints the deployed contract address; set that address in `web/.env.local`.
 
-## Privacy model
+## Network
 
-- Public: employer/owner, employee wallet addresses, batch identifiers, timestamps, transaction metadata, ciphertext handles.
-- Encrypted: salary values and aggregate payroll total.
-- Access: each employee is granted access to their own salary ciphertext; the contract retains access for encrypted updates.
-- Not provided yet: token settlement, selective auditor disclosure, payroll funding attestations, or a third-party security audit.
+- BNB Smart Chain Testnet
+- Chain ID: 97
+- Explorer: https://testnet.bscscan.com
+- Zama relayer: https://relayer.testnet.zama.org (proxied server-side by the Next.js app)
 
-## References
+## Safety and privacy boundaries
 
-- [Zama FHEVM Hardhat template](https://github.com/zama-ai/fhevm-hardhat-template)
-- [Zama Protocol on BNB Chain](https://www.zama.org/post/zama-is-now-multichain-bringing-confidentiality-to-the-bnb-chain-ecosystem)
+- Salary values are encrypted using FHEVM euint64.
+- The employee ACL is granted when the encrypted salary is written.
+- Owner access to the payroll aggregate is explicit and separately tested.
+- The custom contract is an encrypted salary ledger; it does not itself transfer tokens.
+- Confidential payouts are performed by the cUSDCMock wrapper through the Zama SDK.
+- The app is unaudited and testnet-only. Do not use real funds or real payroll data.
 
-Unaudited hackathon software. Do not use with production funds.
+## Test coverage
+
+- Owner authorization and batch metadata.
+- Invalid batch and employee handling.
+- Encrypted salary ingestion.
+- Employee-only salary handle access.
+- Explicit owner ACL access to the encrypted payroll aggregate.
+- Web app TypeScript checks and production build.
