@@ -51,6 +51,7 @@ describe("QuietPayroll", function () {
 
   it("does not expose another employee's salary handle through the caller getter", async function () {
     const { payroll, employee } = await deploy();
+    await payroll.openBatch(ethers.id("empty-batch"));
     await expect(payroll.connect(employee).myEncryptedSalary(1))
       .to.be.revertedWith("No salary recorded");
     expect(await payroll.connect(employee).hasMySalary(1)).to.equal(false);
@@ -75,8 +76,8 @@ describe("QuietPayroll encrypted salary flow", function () {
 
   it("accepts encrypted salary input and exposes a handle only to the employee getter", async function () {
     const { payroll, employee } = await deployWithSalary();
-    expect(await payroll.connect(employee).hasMySalary()).to.equal(true);
-    const handle = await payroll.connect(employee).myEncryptedSalary();
+    expect(await payroll.connect(employee).hasMySalary(1)).to.equal(true);
+    const handle = await payroll.connect(employee).myEncryptedSalary(1);
     expect(handle).to.not.equal(ethers.ZeroHash);
   });
 
