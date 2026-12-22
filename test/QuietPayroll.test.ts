@@ -81,9 +81,13 @@ describe("QuietPayroll encrypted salary flow", function () {
   });
 
   it("requires the owner to explicitly grant access before reading the encrypted payroll total", async function () {
-    const { payroll, owner } = await deployWithSalary();
-    await expect(payroll.ownerEncryptedPayrollTotal())
-      .to.be.revertedWithCustomError(payroll, "NoPayrollTotal");
+    const [owner] = await ethers.getSigners();
+    const emptyPayroll = await ethers.deployContract("QuietPayroll");
+    await emptyPayroll.waitForDeployment();
+    await expect(emptyPayroll.ownerEncryptedPayrollTotal())
+      .to.be.revertedWithCustomError(emptyPayroll, "NoPayrollTotal");
+
+    const { payroll } = await deployWithSalary();
     await expect(payroll.grantOwnerPayrollTotalAccess())
       .to.emit(payroll, "PayrollTotalAccessGranted")
       .withArgs(owner.address);
