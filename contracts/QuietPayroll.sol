@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
-import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
 /**
  * @title QuietPayroll
@@ -11,7 +11,7 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
  * @dev Records encrypted amounts only. It does not transfer tokens or prove
  * payroll funding. Unaudited hackathon prototype.
  */
-contract QuietPayroll is ZamaEthereumConfig {
+contract QuietPayroll is ZamaBscConfig {
     address public immutable owner;
     uint256 public batchCount;
 
