@@ -15,7 +15,10 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install
+        # The local-test FHEVM plugin (0.4.x) peers on Solidity 0.11.x,
+        # while BNB deployment needs Solidity 0.14.9 / ZamaBscConfig.
+        # The deployment config deliberately does not load that plugin.
+        run: npm install --legacy-peer-deps
       - name: Compile contract (deployment config)
         run: npm run compile
       - name: Require deployer key
