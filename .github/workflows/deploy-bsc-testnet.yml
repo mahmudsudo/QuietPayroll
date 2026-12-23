@@ -16,7 +16,7 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Compile contract
+      - name: Compile contract (deployment config)
         run: npm run compile
       - name: Require deployer key
         env:
