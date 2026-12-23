@@ -4,9 +4,9 @@
   "private": true,
   "description": "FHE-encrypted payroll ledger for BNB Smart Chain testnet",
   "scripts": {
-    "compile": "hardhat compile",
+    "compile": "hardhat --config hardhat.deploy.config.ts compile",
     "test": "hardhat test",
-    "deploy:bsc-testnet": "hardhat run scripts/deploy.ts --network bscTestnet"
+    "deploy:bsc-testnet": "hardhat --config hardhat.deploy.config.ts run --network bscTestnet scripts/deploy.ts"
   },
   "devDependencies": {
     "@fhevm/hardhat-plugin": "^0.4.2",
