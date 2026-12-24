@@ -34,6 +34,8 @@ contract QuietPayroll is ZamaBscConfig {
     error ZeroEmployee();
     error InvalidBatch();
     error NoPayrollTotal();
+    error InvalidBatchSize();
+    error DuplicateEmployee();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert OnlyOwner();
@@ -85,6 +87,55 @@ contract QuietPayroll is ZamaBscConfig {
 
         emit PayrollEntryRecorded(batchNumber, batchId, employee, euint64.unwrap(newSalary));
         return newSalary;
+    }
+
+    /**
+     * @notice Record up to 25 employee salaries from one packed encrypted input.
+     * @dev Every value is encrypted client-side; the shared input proof is verified
+     *      independently for each handle. Duplicate employees are rejected.
+     */
+    function setEncryptedSalaries(
+        uint256 batchNumber,
+        bytes32 batchId,
+        address[] calldata employees,
+        externalEuint64[] calldata encryptedAmounts,
+        bytes calldata inputProof
+    ) external onlyOwner {
+        if (batchNumber == 0 || batchNumber > batchCount || batchIds[batchNumber] != batchId) {
+            revert InvalidBatch();
+        }
+
+        uint256 length = employees.length;
+        if (length == 0 || length > 25 || length != encryptedAmounts.length) {
+            revert InvalidBatchSize();
+        }
+
+        for (uint256 i = 0; i < length; i++) {
+            address employee = employees[i];
+            if (employee == address(0)) revert ZeroEmployee();
+            for (uint256 j = 0; j < i; j++) {
+                if (employees[j] == employee) revert DuplicateEmployee();
+            }
+
+            euint64 newSalary = FHE.fromExternal(encryptedAmounts[i], inputProof);
+            FHE.allowThis(newSalary);
+            FHE.allow(newSalary, employee);
+
+            euint64 total = _hasPayrollTotal[batchNumber]
+                ? _encryptedPayrollTotal[batchNumber]
+                : FHE.asEuint64(0);
+            if (_hasSalary[batchNumber][employee]) {
+                total = FHE.sub(total, _salary[batchNumber][employee]);
+            }
+            _encryptedPayrollTotal[batchNumber] = FHE.add(total, newSalary);
+            _hasPayrollTotal[batchNumber] = true;
+            FHE.allowThis(_encryptedPayrollTotal[batchNumber]);
+
+            _salary[batchNumber][employee] = newSalary;
+            _hasSalary[batchNumber][employee] = true;
+
+            emit PayrollEntryRecorded(batchNumber, batchId, employee, euint64.unwrap(newSalary));
+        }
     }
 
     function myEncryptedSalary(uint256 batchNumber) external view returns (euint64) {
