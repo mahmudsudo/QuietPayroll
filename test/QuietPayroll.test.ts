@@ -81,6 +81,61 @@ describe("QuietPayroll encrypted salary flow", function () {
     expect(handle).to.not.equal(ethers.ZeroHash);
   });
 
+  it("records multiple encrypted salaries in one transaction and updates the batch aggregate", async function () {
+    const [owner, alice, bob, carol] = await ethers.getSigners();
+    const payroll = await ethers.deployContract("QuietPayroll");
+    await payroll.waitForDeployment();
+    const batchId = ethers.id("january-payroll");
+    await payroll.openBatch(batchId);
+
+    const encrypted = await fhevm
+      .createEncryptedInput(await payroll.getAddress(), owner.address)
+      .add64(125_000)
+      .add64(210_000)
+      .add64(95_000)
+      .encrypt();
+
+    await expect(
+      payroll.setEncryptedSalaries(
+        1,
+        batchId,
+        [alice.address, bob.address, carol.address],
+        encrypted.handles,
+        encrypted.inputProof
+      )
+    ).to.emit(payroll, "PayrollEntryRecorded");
+
+    for (const employee of [alice, bob, carol]) {
+      expect(await payroll.connect(employee).hasMySalary(1)).to.equal(true);
+      expect(await payroll.connect(employee).myEncryptedSalary(1)).to.not.equal(ethers.ZeroHash);
+    }
+
+    await expect(payroll.grantOwnerPayrollTotalAccess(1))
+      .to.emit(payroll, "PayrollTotalAccessGranted")
+      .withArgs(owner.address, 1);
+    expect(await payroll.ownerEncryptedPayrollTotal(1)).to.not.equal(ethers.ZeroHash);
+  });
+
+  it("rejects empty, mismatched, oversized, and duplicate batch entries", async function () {
+    const [owner, alice] = await ethers.getSigners();
+    const payroll = await ethers.deployContract("QuietPayroll");
+    await payroll.waitForDeployment();
+    const batchId = ethers.id("validated-batch");
+    await payroll.openBatch(batchId);
+    const encrypted = await fhevm
+      .createEncryptedInput(await payroll.getAddress(), owner.address)
+      .add64(1)
+      .add64(2)
+      .encrypt();
+
+    await expect(payroll.setEncryptedSalaries(1, batchId, [], [], "0x"))
+      .to.be.revertedWithCustomError(payroll, "InvalidBatchSize");
+    await expect(payroll.setEncryptedSalaries(1, batchId, [alice.address], encrypted.handles, encrypted.inputProof))
+      .to.be.revertedWithCustomError(payroll, "InvalidBatchSize");
+    await expect(payroll.setEncryptedSalaries(1, batchId, [alice.address, alice.address], encrypted.handles, encrypted.inputProof))
+      .to.be.revertedWithCustomError(payroll, "DuplicateEmployee");
+  });
+
   it("requires the owner to explicitly grant access before reading the encrypted payroll total", async function () {
     const [owner] = await ethers.getSigners();
     const emptyPayroll = await ethers.deployContract("QuietPayroll");
