@@ -28,10 +28,11 @@ const mintAbi = [{type:"function",name:"mint",stateMutability:"nonpayable",input
 const payrollAbi = [
   { type:"function", name:"owner", stateMutability:"view", inputs:[], outputs:[{type:"address"}] },
   { type:"function", name:"batchCount", stateMutability:"view", inputs:[], outputs:[{type:"uint256"}] },
+  { type:"function", name:"batchIds", stateMutability:"view", inputs:[{name:"batchNumber",type:"uint256"}], outputs:[{type:"bytes32"}] },
   { type:"function", name:"openBatch", stateMutability:"nonpayable", inputs:[{name:"batchId",type:"bytes32"}], outputs:[{type:"uint256"}] },
-  { type:"function", name:"setEncryptedSalary", stateMutability:"nonpayable", inputs:[
-    {name:"batchNumber",type:"uint256"},{name:"batchId",type:"bytes32"},{name:"employee",type:"address"},{name:"encryptedAmount",type:"bytes32"},{name:"inputProof",type:"bytes"}
-  ], outputs:[{name:"salaryHandle",type:"bytes32"}] },
+  { type:"function", name:"setEncryptedSalaries", stateMutability:"nonpayable", inputs:[
+    {name:"batchNumber",type:"uint256"},{name:"batchId",type:"bytes32"},{name:"employees",type:"address[]"},{name:"encryptedAmounts",type:"bytes32[]"},{name:"inputProof",type:"bytes"}
+  ], outputs:[] },
   { type:"function", name:"hasMySalary", stateMutability:"view", inputs:[{name:"batchNumber",type:"uint256"}], outputs:[{type:"bool"}] },
   { type:"function", name:"myEncryptedSalary", stateMutability:"view", inputs:[{name:"batchNumber",type:"uint256"}], outputs:[{type:"bytes32"}] },
   { type:"function", name:"grantOwnerPayrollTotalAccess", stateMutability:"nonpayable", inputs:[{name:"batchNumber",type:"uint256"}], outputs:[{type:"bytes32"}] },
@@ -51,8 +52,7 @@ export default function Home() {
   const [busy,setBusy]=useState(false);
   const [shieldAmount,setShieldAmount]=useState("100");
   const [unshieldAmount,setUnshieldAmount]=useState("10");
-  const [employee,setEmployee]=useState("");
-  const [salary,setSalary]=useState("1000");
+  const [batchEntries,setBatchEntries]=useState("");
   const [batchName,setBatchName]=useState("December 2026");
   const [batchNumber,setBatchNumber]=useState("1");
   const [batchId,setBatchId]=useState("");
@@ -91,6 +91,11 @@ export default function Home() {
     queryKey:["payroll-batch-count",PAYROLL_ADDRESS],
     queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"batchCount"}),
     enabled:!!PAYROLL_ADDRESS,
+  });
+  const batchIdQuery=useQuery({
+    queryKey:["payroll-batch-id",PAYROLL_ADDRESS,batchNumber],
+    queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"batchIds",args:[BigInt(batchNumber)]}),
+    enabled:!!PAYROLL_ADDRESS&&/^\\d+$/.test(batchNumber)&&BigInt(batchNumber)>0n,
   });
   const isOwner=!!address&&!!ownerQuery.data&&address.toLowerCase()===String(ownerQuery.data).toLowerCase();
   const hasSalaryQuery=useQuery({
@@ -185,24 +190,47 @@ export default function Home() {
   async function openBatch(){
     if(!PAYROLL_ADDRESS||!sdk.signer) return;
     setBusy(true);
-    try{const id=keccak256(stringToHex(batchName.trim()));const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"openBatch",args:[id]});await sdk.provider.waitForTransactionReceipt(tx);const count=await publicClient.readContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"batchCount"});setBatchNumber(String(count));setBatchId(id);setStatus("Payroll batch opened: "+id);await queryClient.invalidateQueries();}
+    try{const id=keccak256(stringToHex(batchName.trim()));const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"openBatch",args:[id]});await sdk.provider.waitForTransactionReceipt(tx);const count=await publicClient.readContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"batchCount"});setBatchNumber(String(count));setStatus("Payroll batch opened: "+id);await queryClient.invalidateQueries();}
     catch(e){setStatus(e instanceof Error?e.message:"Could not open payroll batch.");}
     finally{setBusy(false);}
   }
 
-  async function recordSalary(){
+  async function recordSalaries(){
     if(!PAYROLL_ADDRESS||!sdk.signer||!address||!token)return;
     setBusy(true);
     try{
-      if(!isAddress(employee))throw new Error("Enter a valid employee wallet address.");
-      if(!batchId||!/^0x[0-9a-fA-F]{64}$/.test(batchId))throw new Error("Open a batch first or enter its bytes32 ID.");
-      const amount=parseUnits(salary,token.underlying.decimals);if(amount<=0n)throw new Error("Enter a positive salary.");if(amount>MAX_U64)throw new Error("Salary exceeds the encrypted uint64 range for this token.");
-      const encrypted=await encrypt.mutateAsync({values:[{value:amount,type:"euint64"}],contractAddress:PAYROLL_ADDRESS,userAddress:address});
-      const tx=await sdk.signer.writeContract({address:PAYROLL_ADDRESS,abi:payrollAbi,functionName:"setEncryptedSalary",args:[BigInt(batchNumber),batchId as Hex,getAddress(employee),encrypted.encryptedValues[0] as Hex,encrypted.inputProof as Hex]});
-      await sdk.provider.waitForTransactionReceipt(tx);
-      setStatus("Encrypted salary recorded. The employee can decrypt only their own salary handle.");
+      if(!/^\\d+$/.test(batchNumber)||BigInt(batchNumber)<=0n)throw new Error("Enter a valid payroll batch number.");
+      const activeBatchId=batchIdQuery.data as Hex|undefined;
+      if(!activeBatchId||activeBatchId===("0x"+"0".repeat(64)))throw new Error("Open a batch first, then select its batch number.");
+      const rows=batchEntries.split(/\\r?\\n/).map(line=>line.trim()).filter(Boolean).map((line,index)=>{
+        const parts=line.split(",").map(part=>part.trim());
+        if(parts.length!==2)throw new Error("Line "+(index+1)+" must be wallet-address,amount.");
+        if(!isAddress(parts[0]))throw new Error("Line "+(index+1)+" has an invalid employee wallet address.");
+        const amount=parseUnits(parts[1],token.underlying.decimals);
+        if(amount<=0n||amount>MAX_U64)throw new Error("Line "+(index+1)+" has an invalid salary amount.");
+        return {employee:getAddress(parts[0]),amount};
+      });
+      if(rows.length===0)throw new Error("Add at least one employee and salary.");
+      if(rows.length>25)throw new Error("A payroll transaction can contain at most 25 employees.");
+      const unique=new Set(rows.map(row=>row.employee.toLowerCase()));
+      if(unique.size!==rows.length)throw new Error("Each employee must appear only once in a batch submission.");
+      const encrypted=await encrypt.mutateAsync({
+        values:rows.map(row=>({value:row.amount,type:"euint64" as const})),
+        contractAddress:PAYROLL_ADDRESS,
+        userAddress:address
+      });
+      const tx=await sdk.signer.writeContract({
+        address:PAYROLL_ADDRESS,
+        abi:payrollAbi,
+        functionName:"setEncryptedSalaries",
+        args:[BigInt(batchNumber),activeBatchId,rows.map(row=>row.employee),encrypted.encryptedValues as Hex[],encrypted.inputProof as Hex]
+      });
+      setStatus("Encrypted batch submitted for "+rows.length+" employees. Waiting for confirmation…");
+      const receipt=await sdk.provider.waitForTransactionReceipt(tx);
+      setStatus("Payroll batch confirmed for "+rows.length+" employees. Transaction: "+receipt.transactionHash);
+      setBatchEntries("");
       await queryClient.invalidateQueries();
-    }catch(e){setStatus(e instanceof Error?e.message:"Could not record encrypted salary.");}
+    }catch(e){setStatus(e instanceof Error?e.message:"Could not record encrypted payroll batch.");}
     finally{setBusy(false);}
   }
 
@@ -261,7 +289,7 @@ export default function Home() {
         <p className="meta">Owner: {ownerQuery.data??"Loading…"} · Batch count: {countQuery.data?.toString()??"—"}</p>
         {isOwner?<div className="two-col">
           <div className="subpanel"><h3>Open payroll batch</h3><label>Batch label</label><input value={batchName} onChange={e=>setBatchName(e.target.value)}/><button onClick={openBatch} disabled={busy||!onCorrectChain}>Open batch</button>{batchId&&<p className="meta">Batch #{batchNumber} · {batchId}</p>}</div>
-          <div className="subpanel"><h3>Encrypt employee salary</h3><label>Employee address</label><input value={employee} onChange={e=>setEmployee(e.target.value)} placeholder="0x…"/><label>Salary amount ({token?.underlying.symbol??"USDC"})</label><input value={salary} onChange={e=>setSalary(e.target.value)} inputMode="decimal"/><button onClick={recordSalary} disabled={busy||!onCorrectChain||!batchId||!token}>Encrypt and record salary</button></div>
+          <div className="subpanel"><h3>Encrypt payroll batch</h3><label>Batch number</label><input value={batchNumber} onChange={e=>setBatchNumber(e.target.value)} inputMode="numeric"/><p className="meta">Batch ID: {batchIdQuery.data?String(batchIdQuery.data):"Select an opened batch"}</p><label>Employees and salaries ({token?.underlying.symbol??"USDC"})</label><textarea value={batchEntries} onChange={e=>setBatchEntries(e.target.value)} rows={7} placeholder={"0xEmployeeAddress1,1000\n0xEmployeeAddress2,1250\n0xEmployeeAddress3,900"}/><p className="meta">One employee per line, wallet address then amount, separated by a comma. Up to 25 employees per transaction. Amounts are encrypted before submission.</p><button onClick={recordSalaries} disabled={busy||!onCorrectChain||!token||!batchIdQuery.data||!batchEntries.trim()}>Encrypt and submit batch</button></div>
         </div>:<div className="subpanel"><h3>Your salary record</h3><label>Payroll batch number</label><input value={batchNumber} onChange={e=>setBatchNumber(e.target.value)} inputMode="numeric"/>{hasSalaryQuery.data===true?payrollPermitReady?<p className="success">Your encrypted salary: {salaryDecrypt.isPending?"Decrypting…":(formatClearValue(salaryDecrypt.data?.[salaryHandle!],token?.underlying.decimals??6)??"Waiting for decryption")+" "+(token?.underlying.symbol??"USDC")}</p>:<button className="secondary" onClick={authorize} disabled={busy}>Authorize salary decryption</button>:<p>No salary record found for this wallet.</p>}</div>}
         {isOwner&&<div className="subpanel"><h3>Encrypted payroll total · Batch {batchNumber}</h3><p>The aggregate remains encrypted for this batch. The owner must explicitly grant ACL access, then authorize user decryption with a permit.</p><button className="secondary" onClick={grantTotalAccess} disabled={busy||!onCorrectChain}>Grant owner access to payroll total</button>{totalAccessBatch===batchNumber&&!payrollPermitReady&&<button className="secondary" onClick={authorize} disabled={busy}>Authorize payroll aggregate decryption</button>}{totalAccessBatch===batchNumber&&payrollPermitReady&&<p className="success">{totalDecrypt.isPending?"Decrypting aggregate…":(formatClearValue(totalDecrypt.data?.[totalHandle!],token?.underlying.decimals??6)??"Aggregate handle pending")+" "+(token?.underlying.symbol??"USDC")}</p>}</div>}
       </>}
