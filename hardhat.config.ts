@@ -1,4 +1,3 @@
-import "@fhevm/hardhat-plugin";
 import "@nomicfoundation/hardhat-chai-matchers";
 import "@nomicfoundation/hardhat-ethers";
 import "@nomicfoundation/hardhat-verify";
@@ -13,7 +12,7 @@ const config: HardhatUserConfig = {
     settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: "cancun" }
   },
   networks: {
-    hardhat: { chainId: 31337 },
+    hardhat: { chainId: 97 },
     bscTestnet: {
       url: process.env.BSC_TESTNET_RPC_URL ?? "https://bsc-testnet-dataseed.bnbchain.org",
       chainId: 97,
