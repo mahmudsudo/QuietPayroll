@@ -198,10 +198,10 @@ export default function Home() {
     if(!PAYROLL_ADDRESS||!sdk.signer||!address||!token)return;
     setBusy(true);
     try{
-      if(!/^\\d+$/.test(batchNumber)||BigInt(batchNumber)<=0n)throw new Error("Enter a valid payroll batch number.");
+      if(!/^\d+$/.test(batchNumber)||BigInt(batchNumber)<=0n)throw new Error("Enter a valid payroll batch number.");
       const activeBatchId=batchIdQuery.data as Hex|undefined;
       if(!activeBatchId||activeBatchId===("0x"+"0".repeat(64)))throw new Error("Open a batch first, then select its batch number.");
-      const rows=batchEntries.split(/\\r?\\n/).map(line=>line.trim()).filter(Boolean).map((line,index)=>{
+      const rows=batchEntries.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map((line,index)=>{
         const parts=line.split(",").map(part=>part.trim());
         if(parts.length!==2)throw new Error("Line "+(index+1)+" must be wallet-address,amount.");
         if(!isAddress(parts[0]))throw new Error("Line "+(index+1)+" has an invalid employee wallet address.");
