@@ -55,7 +55,6 @@ export default function Home() {
   const [batchEntries,setBatchEntries]=useState("");
   const [batchName,setBatchName]=useState("December 2026");
   const [batchNumber,setBatchNumber]=useState("1");
-  const [batchId,setBatchId]=useState("");
   const [totalAccessBatch,setTotalAccessBatch]=useState("");
   const [payoutRecipient,setPayoutRecipient]=useState("");
   const [payoutAmount,setPayoutAmount]=useState("100");
@@ -95,7 +94,7 @@ export default function Home() {
   const batchIdQuery=useQuery({
     queryKey:["payroll-batch-id",PAYROLL_ADDRESS,batchNumber],
     queryFn:()=>publicClient.readContract({address:PAYROLL_ADDRESS!,abi:payrollAbi,functionName:"batchIds",args:[BigInt(batchNumber)]}),
-    enabled:!!PAYROLL_ADDRESS&&/^\\d+$/.test(batchNumber)&&BigInt(batchNumber)>0n,
+    enabled:!!PAYROLL_ADDRESS&&/^\d+$/.test(batchNumber)&&BigInt(batchNumber)>0n,
   });
   const isOwner=!!address&&!!ownerQuery.data&&address.toLowerCase()===String(ownerQuery.data).toLowerCase();
   const hasSalaryQuery=useQuery({
