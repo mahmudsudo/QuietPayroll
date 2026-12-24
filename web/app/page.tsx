@@ -141,6 +141,8 @@ export default function Home() {
         chain=await window.ethereum.request({method:"eth_chainId"}) as string;
       }
       setAddress(accounts[0] as Address|undefined);setChainId(chain);
+      // Rebuild the Zama SDK config with the newly authorized wallet account.
+      window.dispatchEvent(new Event("quietpayroll:wallet-connected"));
       if(chain!==BSC_TESTNET_CHAIN_ID_HEX)throw new Error("Switch to BNB Smart Chain Testnet (chain ID 97).");
       setStatus("Wallet connected to BNB Smart Chain Testnet.");
     }catch(e){setStatus(e instanceof Error?e.message:"Wallet connection failed.");}
@@ -149,7 +151,7 @@ export default function Home() {
 
   async function authorize(){
     setBusy(true);
-    try{if(!permitAddresses.length)throw new Error("No confidential contract available yet.");await grantPermit.mutateAsync(permitAddresses);setStatus("Decryption permit granted for the selected confidential token and payroll ledger.");}
+    try{if(!permitAddresses.length)throw new Error("No confidential contract available yet.");if(!sdk.signer)throw new Error("Wallet signer is not ready. Reconnect your wallet, wait a moment, and try again.");await grantPermit.mutateAsync(permitAddresses);setStatus("Decryption permit granted for the selected confidential token and payroll ledger.");}
     catch(e){setStatus(e instanceof Error?e.message:"Permit request failed.");}
     finally{setBusy(false);}
   }
