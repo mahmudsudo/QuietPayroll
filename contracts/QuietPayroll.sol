@@ -90,13 +90,17 @@ contract QuietPayroll is ZamaBscConfig {
             revert InvalidBatchSize();
         }
 
+        // Validate the complete roster before invoking any FHE operation.
         for (uint256 i = 0; i < length; i++) {
             address employee = employees[i];
             if (employee == address(0)) revert ZeroEmployee();
             for (uint256 j = 0; j < i; j++) {
                 if (employees[j] == employee) revert DuplicateEmployee();
             }
-            _recordEncryptedSalary(batchNumber, batchId, employee, encryptedAmounts[i], inputProof);
+        }
+
+        for (uint256 i = 0; i < length; i++) {
+            _recordEncryptedSalary(batchNumber, batchId, employees[i], encryptedAmounts[i], inputProof);
         }
     }
 
