@@ -249,17 +249,28 @@ export default function Home() {
 
   return <main className="shell">
     <header className="hero">
-      <div className="eyebrow">ZAMA × BNB CHAIN · PRIVACY HACKATHON</div>
+      <div className="eyebrow">ZAMA × BNB CHAIN · CONFIDENTIAL PAYROLL</div>
       <h1>Quiet<span>Payroll</span></h1>
-      <p>Keep salaries encrypted. Pay employees privately. Give auditors access only when explicitly authorized.</p>
-      <div className="hero-meta"><span>BNB Smart Chain Testnet</span><span>FHE-encrypted salary ledger</span><span>Confidential USDC payouts</span></div>
+      <p>A calmer way to run payroll. Salary records stay encrypted, payouts stay confidential, and access is always explicit.</p>
+      <div className="hero-meta"><span><i className="live-dot"/> BNB Smart Chain Testnet</span><span>FHE-protected salary records</span><span>Private USDC payouts</span></div>
       <button className="primary" onClick={connectWallet} disabled={connecting}>{connecting?"Connecting…":address?"Reconnect wallet":"Connect wallet"}</button>
       {address&&<p className="wallet">{address} · {onCorrectChain?"Chain 97":"Wrong network"}</p>}
     </header>
 
+    <nav className="quick-nav" aria-label="Dashboard sections">
+      <a href="#overview">Overview</a><a href="#assets">Private balance</a><a href="#payouts">Payouts</a><a href="#payroll">Payroll ledger</a>
+      <span className={address&&onCorrectChain?"connection connected":"connection"}>{address&&onCorrectChain?"Wallet connected":"Wallet not connected"}</span>
+    </nav>
+
+    <section className="overview-grid" id="overview" aria-label="Payroll overview">
+      <article className="overview-card"><span>NETWORK</span><strong>{onCorrectChain?"BNB Testnet":"Awaiting network"}</strong><small>Chain ID 97</small></article>
+      <article className="overview-card"><span>PAYROLL BATCHES</span><strong>{countQuery.data?.toString()??"—"}</strong><small>On-chain batch count</small></article>
+      <article className="overview-card"><span>PRIVACY ACCESS</span><strong>{payrollPermitReady?"Authorized":"Protected"}</strong><small>{payrollPermitReady?"Decryption permit active":"Explicit permit required"}</small></article>
+    </section>
+
     {!onCorrectChain&&<section className="notice"><strong>Connect to BNB Smart Chain Testnet.</strong><p>QuietPayroll uses Zama's BSC testnet preset and protocol contracts. Switch your wallet to chain ID 97.</p></section>}
 
-    <section className="panel">
+    <section className="panel" id="assets">
       <div className="section-head"><div><div className="eyebrow">01 / CONFIDENTIAL ASSET</div><h2>Private payroll balance</h2></div><span className="tag">cUSDCMock</span></div>
       {pairsPending?<p>Loading Zama's BNB testnet token registry…</p>:pairsError?<p className="error">Could not read the confidential token wrapper registry.</p>:!tokenPairs.length?<p>No confidential token wrappers were found on this network.</p>:<>
         <label>Confidential token</label>
@@ -274,7 +285,7 @@ export default function Home() {
       </>}
     </section>
 
-    <section className="panel">
+    <section className="panel" id="payouts">
       <div className="section-head"><div><div className="eyebrow">02 / PRIVATE PAYOUT</div><h2>Pay an employee</h2></div><span className="tag">Encrypted amount</span></div>
       <p>Transfers use Zama's confidential-token SDK. Recipient and amount remain encrypted in the token's on-chain balance state; wallet addresses and transaction timing remain public. This payout is a separate wallet-authorized transfer and is not automatically triggered by the salary ledger.</p>
       <label>Employee wallet address</label><input value={payoutRecipient} onChange={e=>setPayoutRecipient(e.target.value)} placeholder="0x…"/>
@@ -282,7 +293,7 @@ export default function Home() {
       <button onClick={doPayout} disabled={busy||!address||!onCorrectChain||!token||!tokenPermitReady}>Send confidential payout</button>
     </section>
 
-    <section className="panel">
+    <section className="panel" id="payroll">
       <div className="section-head"><div><div className="eyebrow">03 / ENCRYPTED PAYROLL LEDGER</div><h2>Record salary</h2></div><span className="tag">Custom FHE contract</span></div>
       {!PAYROLL_ADDRESS?<div className="notice"><strong>Payroll contract not deployed yet.</strong><p>Deploy QuietPayroll to BNB testnet, then set NEXT_PUBLIC_PAYROLL_ADDRESS in web/.env.local. Confidential token payouts above are already wired to Zama's deployed cUSDCMock wrapper.</p></div>:<>
         <p>Only the payroll owner can open batches and write encrypted salary records. Employees can decrypt their own salary. The owner can separately authorize access to the encrypted aggregate.</p>
