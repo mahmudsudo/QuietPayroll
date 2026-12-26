@@ -1,0 +1,46 @@
+name: Deploy QuietPayroll Factory to BNB Testnet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quietpayroll-factory-bsc-testnet
+  cancel-in-progress: false
+
+jobs:
+  deploy-factory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Compile contracts
+        run: npm run compile
+
+      - name: Require deployer key
+        env:
+          PRIVATE_KEY: ${{ secrets.BSC_TESTNET_PRIVATE_KEY }}
+        run: |
+          if [ -z "$PRIVATE_KEY" ]; then
+            echo "::error::Add BSC_TESTNET_PRIVATE_KEY in repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Deploy QuietPayrollFactory
+        env:
+          PRIVATE_KEY: ${{ secrets.BSC_TESTNET_PRIVATE_KEY }}
+          BSC_TESTNET_RPC_URL: ${{ secrets.BSC_TESTNET_RPC_URL || 'https://bsc-testnet-dataseed.bnbchain.org' }}
+        run: npm run deploy:factory:bsc-testnet
